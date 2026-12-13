@@ -16,6 +16,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.Group
+import androidx.compose.material.icons.filled.PushPin
+import androidx.compose.material.icons.filled.VolumeOff
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.material.icons.filled.GroupAdd
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.outlined.CheckCircle
@@ -67,8 +70,14 @@ data class ChatPreview(
     val avatarUrl: String = "",
     val avatarBase64: String = "",
     val unreadCount: Int = 0,
-    val isOnline: Boolean = false
+    val isOnline: Boolean = false,
+    val pinned: Boolean = false,
+    val muted: Boolean = false,
+    val archived: Boolean = false
 )
+
+@androidx.compose.runtime.Immutable
+private data class ChatOrg(val pinned: Boolean = false, val muted: Boolean = false, val archived: Boolean = false)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -155,7 +164,30 @@ fun ChatListScreen(onChatClick: (chatId: String, otherUserId: String, otherUserN
         }
     }
     var selectedTab by remember { mutableIntStateOf(0) } // 0 = Todos, 1 = No leídos, 2 = Activos
-    val tabs = listOf("Todos", "No leídos", "Activos")
+    val tabs = listOf("Todos", "No leídos", "Activos", "Archivados")
+    // Organización local (Room): fijar/silenciar/archivar por chat.
+    var orgByChat by remember { mutableStateOf<Map<String, ChatOrg>>(emptyMap()) }
+    var orgTargetChat by remember { mutableStateOf<ChatPreview?>(null) }
+    LaunchedEffect(roomChats) {
+        val fromRoom = roomChats
+            .filter { it.pinned || it.muted || it.archived }
+            .associate { it.chatId to ChatOrg(it.pinned, it.muted, it.archived) }
+        if (fromRoom.isNotEmpty()) {
+            orgByChat = orgByChat + fromRoom.filterKeys { it !in orgByChat }
+        }
+    }
+    fun toggleOrg(chat: ChatPreview, transform: (ChatOrg) -> ChatOrg) {
+        val current = orgByChat[chat.chatId]
+            ?: ChatOrg(chat.pinned, chat.muted, chat.archived)
+        val next = transform(current)
+        orgByChat = orgByChat + (chat.chatId to next)
+        orgTargetChat = chat.copy(pinned = next.pinned, muted = next.muted, archived = next.archived)
+        scope.launch {
+            runCatching {
+                chatDao.updateChatOrg(chat.chatId, next.pinned, next.muted, next.archived)
+            }
+        }
+    }
 
     DisposableEffect(currentUserId, retryKey) {
         var registration: ListenerRegistration? = null
@@ -240,7 +272,10 @@ fun ChatListScreen(onChatClick: (chatId: String, otherUserId: String, otherUserN
                                     avatarBase64 = p.avatarBase64,
                                     // Antes quedaba en 0 → isChatCacheFresh()
                                     // siempre reportaba caché vencido.
-                                    cachedAt = System.currentTimeMillis()
+                                    cachedAt = System.currentTimeMillis(),
+                                    pinned = (orgByChat[p.chatId]?.pinned ?: false),
+                                    muted = (orgByChat[p.chatId]?.muted ?: false),
+                                    archived = (orgByChat[p.chatId]?.archived ?: false)
                                 )
                             }
                             chatDao.insertChats(entities)
@@ -281,16 +316,24 @@ fun ChatListScreen(onChatClick: (chatId: String, otherUserId: String, otherUserN
         onDispose { registration?.remove() }
     }
 
-    val filteredChats = chats.filter {
+    val effectiveChats = chats.map { chat ->
+        orgByChat[chat.chatId]?.let { org ->
+            chat.copy(pinned = org.pinned, muted = org.muted, archived = org.archived)
+        } ?: chat
+    }
+    val filteredChats = effectiveChats.filter {
         it.otherUserName.contains(searchQuery, ignoreCase = true) ||
                 it.lastMessage.contains(searchQuery, ignoreCase = true)
     }.filter {
         when (selectedTab) {
-            1 -> it.unreadCount > 0
-            2 -> it.isOnline
-            else -> true
+            1 -> !it.archived && it.unreadCount > 0
+            2 -> !it.archived && it.isOnline
+            3 -> it.archived
+            else -> !it.archived
         }
-    }
+    }.sortedWith(
+        compareByDescending<ChatPreview> { it.pinned }.thenByDescending { it.timestamp }
+    )
 
     Scaffold(
         topBar = {
@@ -439,6 +482,12 @@ fun ChatListScreen(onChatClick: (chatId: String, otherUserId: String, otherUserN
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
+                        } else if (selectedTab == 3) {
+                            Text(
+                                "No tienes chats archivados.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                         } else {
                             EmptyMessagesState()
                         }
@@ -452,7 +501,11 @@ fun ChatListScreen(onChatClick: (chatId: String, otherUserId: String, otherUserN
                         verticalArrangement = Arrangement.spacedBy(VividSpace.s)
                     ) {
                         items(filteredChats, key = { it.chatId }) { chat ->
-                            ChatPreviewCard(chat = chat, currentUserId = currentUserId) {
+                            ChatPreviewCard(
+                                chat = chat,
+                                currentUserId = currentUserId,
+                                onLongClick = { orgTargetChat = chat }
+                            ) {
                                 onChatClick(chat.chatId, chat.otherUserId, chat.otherUserName)
                             }
                         }
@@ -460,6 +513,33 @@ fun ChatListScreen(onChatClick: (chatId: String, otherUserId: String, otherUserN
                 }
             }
         }
+    }
+
+    orgTargetChat?.let { target ->
+        val org = orgByChat[target.chatId]
+            ?: ChatOrg(target.pinned, target.muted, target.archived)
+        AlertDialog(
+            onDismissRequest = { orgTargetChat = null },
+            title = { Text(target.otherUserName) },
+            text = {
+                Column {
+                    OrgSwitchRow("Fijar al inicio", org.pinned) { checked ->
+                        toggleOrg(target) { it.copy(pinned = checked) }
+                    }
+                    OrgSwitchRow("Silenciar", org.muted) { checked ->
+                        toggleOrg(target) { it.copy(muted = checked) }
+                    }
+                    OrgSwitchRow("Archivar", org.archived) { checked ->
+                        toggleOrg(target) { it.copy(archived = checked) }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { orgTargetChat = null }) {
+                    Text(stringResource(R.string.action_close))
+                }
+            }
+        )
     }
 
     if (showCreateGroup) {
@@ -598,8 +678,9 @@ private fun EmptyMessagesState() {
     }
 }
 
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-fun ChatPreviewCard(chat: ChatPreview, currentUserId: String, onClick: () -> Unit) {
+fun ChatPreviewCard(chat: ChatPreview, currentUserId: String, onLongClick: () -> Unit = {}, onClick: () -> Unit) {
     val isLastMsgMine = chat.lastMessageSenderId == currentUserId
     val unread = chat.unreadCount > 0
 
@@ -618,7 +699,7 @@ fun ChatPreviewCard(chat: ChatPreview, currentUserId: String, onClick: () -> Uni
     Card(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable { onClick() },
+            .combinedClickable(onClick = { onClick() }, onLongClick = { onLongClick() }),
         shape = VividExpressiveShapes.MediumCard,
         colors = CardDefaults.cardColors(containerColor = cardBg),
         border = cardBorder
@@ -645,12 +726,23 @@ fun ChatPreviewCard(chat: ChatPreview, currentUserId: String, onClick: () -> Uni
 
             Spacer(modifier = Modifier.width(VividSpace.m))
             Column(modifier = Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (chat.pinned) {
+                        Icon(
+                            Icons.Filled.PushPin,
+                            contentDescription = "Fijado",
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Spacer(Modifier.width(VividSpace.xxs))
+                    }
                 Text(
                     chat.otherUserName,
                     style = MaterialTheme.typography.titleMedium.copy(
                         fontWeight = if (unread) FontWeight.ExtraBold else FontWeight.Bold
                     )
                 )
+                }
                 Spacer(Modifier.height(VividSpace.xxs))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     if (isLastMsgMine) {
@@ -682,7 +774,16 @@ fun ChatPreviewCard(chat: ChatPreview, currentUserId: String, onClick: () -> Uni
                         color = if (unread) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 )
-                if (unread) {
+                if (chat.muted) {
+                    Icon(
+                        Icons.Filled.VolumeOff,
+                        contentDescription = "Silenciado",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(14.dp)
+                    )
+                    Spacer(Modifier.height(4.dp))
+                }
+                if (unread && !chat.muted) {
                     Spacer(Modifier.height(6.dp))
                     Box(
                         modifier = Modifier
@@ -763,5 +864,17 @@ private fun formatChatTime(timestamp: Long): String {
         diff < 3_600_000 -> "${diff / 60_000}m"
         diff < 86_400_000 -> "${diff / 3_600_000}h"
         else -> "${diff / 86_400_000}d"
+    }
+}
+
+
+@Composable
+private fun OrgSwitchRow(title: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(vertical = VividSpace.xxs),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(title, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+        Switch(checked = checked, onCheckedChange = onCheckedChange)
     }
 }

@@ -1148,6 +1148,13 @@ class ChatViewModel @Inject constructor(
         }
     }
 
+    fun setGroupAdmin(chatId: String, memberId: String, isAdmin: Boolean) {
+        viewModelScope.launch {
+            runCatching { chatRepository.setGroupAdmin(chatId, memberId, isAdmin) }
+                .onFailure { showError("No se pudo cambiar el admin (¿eres el creador?)") }
+        }
+    }
+
     fun renameGroup(chatId: String, name: String) {
         viewModelScope.launch {
             runCatching { chatRepository.renameGroup(chatId, name) }
@@ -1186,10 +1193,10 @@ class ChatViewModel @Inject constructor(
     }
 
     /** Envía una encuesta de chat (pregunta + 2 opciones) en DM o grupo. */
-    fun sendPollMessage(chatId: String, receiverId: String, question: String, optionA: String, optionB: String, replyTo: Message? = null) {
+    fun sendPollMessage(chatId: String, receiverId: String, question: String, optionA: String, optionB: String, optionC: String = "", optionD: String = "", replyTo: Message? = null) {
         viewModelScope.launch {
             runCatching {
-                chatRepository.sendPollMessage(chatId, receiverId, question, optionA, optionB,
+                chatRepository.sendPollMessage(chatId, receiverId, question, optionA, optionB, optionC = optionC, optionD = optionD,
                     replyToId = replyTo?.id.orEmpty(),
                     replyPreview = replyTo?.let { replyPreviewOf(it) }.orEmpty(),
                     replySenderName = replyTo?.senderName.orEmpty())

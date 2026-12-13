@@ -15,6 +15,12 @@ interface ChatDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertChats(chats: List<ChatEntity>)
 
+    @Query("SELECT * FROM chats WHERE chatId = :chatId LIMIT 1")
+    suspend fun getChatById(chatId: String): ChatEntity?
+
+    @Query("UPDATE chats SET pinned = :pinned, muted = :muted, archived = :archived WHERE chatId = :chatId")
+    suspend fun updateChatOrg(chatId: String, pinned: Boolean, muted: Boolean, archived: Boolean)
+
     @Query("DELETE FROM chats WHERE chatId = :chatId")
     suspend fun deleteChat(chatId: String)
 

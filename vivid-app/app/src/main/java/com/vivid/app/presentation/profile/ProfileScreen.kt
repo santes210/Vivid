@@ -17,6 +17,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -62,7 +63,7 @@ private const val TAG = "ProfileScreen"
 
 // Data models moved to ProfileModels.kt
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 fun ProfileScreen(
     userId: String,
@@ -420,6 +421,7 @@ fun ProfileScreen(
     // Stories destacadas permanentes (highlighted=true): sobreviven a las
     // 24 h porque la limpieza las excluye; aquí solo se listan las propias.
     var highlightStories by remember(userId) { mutableStateOf<List<Story>>(emptyList()) }
+    var coverCandidate by remember { mutableStateOf<Story?>(null) }
     DisposableEffect(userId, isOwnProfile) {
         if (!isOwnProfile) {
             highlightStories = emptyList()
@@ -447,13 +449,50 @@ fun ProfileScreen(
                             isPrivate = doc.getBoolean("isPrivate") ?: false,
                             storageKey = doc.getString("storageKey").orEmpty(),
                             highlighted = true,
+                            highlightCover = doc.getBoolean("highlightCover") == true,
                             audience = doc.getString("audience") ?: "public",
                             overlays = com.vivid.app.presentation.stories.parseStoryOverlays(doc)
                         )
-                    }
+                    }.sortedByDescending { it.highlightCover }
                 }
             onDispose { registration.remove() }
         }
+    }
+
+    coverCandidate?.let { candidate ->
+        AlertDialog(
+            onDismissRequest = { coverCandidate = null },
+            title = { Text("Usar como portada") },
+            text = {
+                Text(
+                    if (candidate.highlightCover) "Esta historia ya es la portada de tus destacadas."
+                    else "Esta historia aparecerá primera en tus destacadas y abrirá la fila."
+                )
+            },
+            confirmButton = {
+                Button(
+                    enabled = !candidate.highlightCover,
+                    onClick = {
+                        coverCandidate = null
+                        scope.launch {
+                            runCatching {
+                                val batch = db.batch()
+                                highlightStories.forEach { s ->
+                                    batch.update(
+                                        db.collection("stories").document(s.id),
+                                        "highlightCover", s.id == candidate.id
+                                    )
+                                }
+                                batch.commit().await()
+                            }
+                        }
+                    }
+                ) { Text("Usar como portada") }
+            },
+            dismissButton = {
+                TextButton(onClick = { coverCandidate = null }) { Text("Cancelar") }
+            }
+        )
     }
 
     val visiblePosts = photoPosts.filter {
@@ -670,7 +709,10 @@ fun ProfileScreen(
                                             .size(68.dp)
                                             .clip(CircleShape)
                                             .border(2.dp, MaterialTheme.colorScheme.primary, CircleShape)
-                                            .clickable { onOpenHighlightStory(story.id) }
+                                            .combinedClickable(
+                                                onClick = { onOpenHighlightStory(story.id) },
+                                                onLongClick = { coverCandidate = story }
+                                            )
                                     ) {
                                         VividAsyncImage(
                                             model = story.thumbnailUrl.ifBlank { story.mediaUrl },
@@ -678,6 +720,16 @@ fun ProfileScreen(
                                             modifier = Modifier.fillMaxSize(),
                                             cacheKey = "highlight/${story.id}"
                                         )
+                                        if (story.highlightCover) {
+                                            Icon(
+                                                Icons.Filled.Star,
+                                                contentDescription = "Portada",
+                                                tint = MaterialTheme.colorScheme.primary,
+                                                modifier = Modifier
+                                                    .align(Alignment.BottomEnd)
+                                                    .size(18.dp)
+                                            )
+                                        }
                                     }
                                     if (story.caption.isNotBlank()) {
                                         Text(

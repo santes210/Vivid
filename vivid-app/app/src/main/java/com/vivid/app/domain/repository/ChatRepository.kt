@@ -526,6 +526,7 @@ class ChatRepository @Inject constructor(
                 "participantAvatars" to avatars,
                 "groupName" to name.trim().take(60),
                 "createdBy" to senderId,
+                "admins" to emptyList<String>(),
                 "lastMessage" to "",
                 "lastMessageType" to "text",
                 "lastTimestamp" to now,
@@ -547,6 +548,19 @@ class ChatRepository @Inject constructor(
         val names = snapshot.get("participantNames") as? Map<*, *>
         val senderName = (names?.get(currentUserId) as? String).orEmpty()
         return Triple(participants, snapshot.getLong("messageTtlSec"), senderName)
+    }
+
+    /** El creador promociona/degrada administradores del grupo. */
+    suspend fun setGroupAdmin(chatId: String, memberId: String, isAdmin: Boolean) {
+        require(currentUserId.isNotBlank() && memberId.isNotBlank())
+        val adminsUpdate = if (isAdmin) {
+            FieldValue.arrayUnion(memberId)
+        } else {
+            FieldValue.arrayRemove(memberId)
+        }
+        firestore.collection("chats").document(chatId)
+            .update("admins", adminsUpdate, "updatedAt", System.currentTimeMillis())
+            .await()
     }
 
     /** Renombra un grupo (solo metadata: no toca participantes). */
@@ -786,6 +800,8 @@ class ChatRepository @Inject constructor(
         question: String,
         optionA: String,
         optionB: String,
+        optionC: String = "",
+        optionD: String = "",
         messageId: String = java.util.UUID.randomUUID().toString(),
         replyToId: String = "",
         replyPreview: String = "",
@@ -795,6 +811,8 @@ class ChatRepository @Inject constructor(
         val cleanQ = question.trim().take(200)
         val cleanA = optionA.trim().take(80)
         val cleanB = optionB.trim().take(80)
+        val cleanC = optionC.trim().take(80)
+        val cleanD = optionD.trim().take(80)
         require(senderId.isNotBlank() && cleanQ.isNotBlank() && cleanA.isNotBlank() && cleanB.isNotBlank()) {
             "La encuesta necesita pregunta y dos opciones"
         }
@@ -826,6 +844,8 @@ class ChatRepository @Inject constructor(
             "pollOptionA" to cleanA,
             "pollOptionB" to cleanB
         )
+        if (cleanC.isNotBlank()) messageData["pollOptionC"] = cleanC
+        if (cleanD.isNotBlank()) messageData["pollOptionD"] = cleanD
         if (senderName.isNotBlank()) messageData["senderName"] = senderName
         messageData.putReply(replyToId, replyPreview, replySenderName)
         val created = persistOutgoingMessage(
@@ -844,7 +864,7 @@ class ChatRepository @Inject constructor(
                     MessageEntity(
                         id = messageId, chatId = chatId, senderId = senderId,
                         text = cleanQ, timestamp = now, type = "poll",
-                        pollQuestion = cleanQ, pollOptionA = cleanA, pollOptionB = cleanB,
+                        pollQuestion = cleanQ, pollOptionA = cleanA, pollOptionB = cleanB, pollOptionC = cleanC, pollOptionD = cleanD,
                         senderName = senderName
                     )
                 )
@@ -948,7 +968,8 @@ class ChatRepository @Inject constructor(
             "poll" -> sendPollMessage(
                 targetChatId, targetReceiverId,
                 source.pollQuestion.ifBlank { source.text },
-                source.pollOptionA, source.pollOptionB
+                source.pollOptionA, source.pollOptionB,
+                optionC = source.pollOptionC, optionD = source.pollOptionD
             )
             "sticker" -> sendStickerMessage(
                 targetChatId, targetReceiverId, source.text,

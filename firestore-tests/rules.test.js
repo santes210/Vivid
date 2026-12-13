@@ -900,3 +900,38 @@ describe("scheduledPosts (multidispositivo)", () => {
     await assertSucceeds(alice.doc("scheduledPosts/s1").delete());
   });
 });
+
+describe("chats: admins de grupo y encuestas de 4 opciones", () => {
+  test("un admin (no creador) puede añadir miembros; un no-admin no", async () => {
+    await seedUser("alice");
+    await seedUser("bob");
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await ctx.firestore().doc("chats/group_adm").set({
+        participants: ["alice", "bob", "carol"], createdBy: "alice", admins: ["bob"]
+      });
+    });
+    const bob = env.authenticatedContext("bob").firestore();
+    const carol = env.authenticatedContext("carol").firestore();
+    await assertSucceeds(bob.doc("chats/group_adm").update({
+      participants: ["alice", "bob", "carol", "dave"]
+    }));
+    await assertFails(carol.doc("chats/group_adm").update({
+      participants: ["alice", "bob", "carol", "dave", "erin"]
+    }));
+  });
+
+  test("voto de chat con choice 2 y 3 permitido", async () => {
+    await seedUser("alice");
+    await seedUser("bob");
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await ctx.firestore().doc("chats/ab").set({ participants: ["alice", "bob"] });
+      await ctx.firestore().doc("chats/ab/messages/p1").set({
+        senderId: "alice", receiverId: "bob", type: "poll", text: "¿?"
+      });
+    });
+    const bob = env.authenticatedContext("bob").firestore();
+    await assertSucceeds(bob.doc("chats/ab/messages/p1/pollVotes/bob").set({
+      choice: 3, createdAt: serverTimestamp()
+    }));
+  });
+});

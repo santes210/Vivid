@@ -121,6 +121,8 @@ fun ChatScreen(
     var pollQuestionInput by remember { mutableStateOf("") }
     var pollOptionAInput by remember { mutableStateOf("") }
     var pollOptionBInput by remember { mutableStateOf("") }
+    var pollOptionCInput by remember { mutableStateOf("") }
+    var pollOptionDInput by remember { mutableStateOf("") }
     var showStickerSheet by remember { mutableStateOf(false) }
     var stickerCategory by remember { mutableStateOf("Recientes") }
     var recentStickers by remember { mutableStateOf(loadRecentStickers(context)) }
@@ -149,6 +151,7 @@ fun ChatScreen(
     var groupParticipantNames by remember(chatId) { mutableStateOf<Map<String, String>>(emptyMap()) }
     var groupParticipantAvatars by remember(chatId) { mutableStateOf<Map<String, String>>(emptyMap()) }
     var groupCreatedBy by remember(chatId) { mutableStateOf("") }
+    var groupAdmins by remember(chatId) { mutableStateOf<List<String>>(emptyList()) }
     // Reenvío y búsqueda en la conversación.
     var showForwardDialog by remember { mutableStateOf(false) }
     var forwardSource by remember { mutableStateOf<Message?>(null) }
@@ -177,6 +180,8 @@ fun ChatScreen(
                             if (ks != null && vs != null) ks to vs else null
                         }.toMap()
                     groupCreatedBy = snap.getString("createdBy").orEmpty()
+                    groupAdmins = (snap.get("admins") as? List<*>)
+                        ?.mapNotNull { it as? String }.orEmpty()
                 }
             }
         onDispose { registration.remove() }
@@ -1100,6 +1105,8 @@ fun ChatScreen(
                         pollQuestionInput = ""
                         pollOptionAInput = ""
                         pollOptionBInput = ""
+                        pollOptionCInput = ""
+                        pollOptionDInput = ""
                         showPollDialog = true
                     },
                     colors = ListItemDefaults.colors(containerColor = Color.Transparent)
@@ -1170,6 +1177,7 @@ fun ChatScreen(
 
     if (showMembersDialog) {
         val isCreator = groupCreatedBy.isNotBlank() && groupCreatedBy == currentUserId
+        val isManager = isCreator || currentUserId in groupAdmins
         AlertDialog(
             onDismissRequest = { showMembersDialog = false },
             title = { Text(stringResource(R.string.chat_group_members) + " (${groupParticipants.size})") },
@@ -1201,6 +1209,22 @@ fun ChatScreen(
                                 Text(label, style = MaterialTheme.typography.bodyLarge)
                             }
                             if (isCreator && memberId != currentUserId) {
+                                IconButton(
+                                    onClick = {
+                                        viewModel.setGroupAdmin(
+                                            chatId, memberId, memberId !in groupAdmins
+                                        )
+                                    }
+                                ) {
+                                    Icon(
+                                        Icons.Filled.AdminPanelSettings,
+                                        contentDescription = if (memberId in groupAdmins) "Quitar admin" else "Hacer admin",
+                                        tint = if (memberId in groupAdmins) MaterialTheme.colorScheme.primary
+                                        else MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                            if (isManager && memberId != currentUserId) {
                                 IconButton(onClick = { viewModel.removeGroupMember(chatId, memberId) }) {
                                     Icon(
                                         Icons.Default.PersonRemove,
@@ -1211,7 +1235,7 @@ fun ChatScreen(
                             }
                         }
                     }
-                    if (isCreator) {
+                    if (isManager) {
                         Spacer(Modifier.height(VividSpace.xs))
                         FilledTonalButton(
                             onClick = {
@@ -1527,6 +1551,20 @@ fun ChatScreen(
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
+                    OutlinedTextField(
+                        value = pollOptionCInput,
+                        onValueChange = { pollOptionCInput = it.take(80) },
+                        label = { Text("Opción C (opcional)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = pollOptionDInput,
+                        onValueChange = { pollOptionDInput = it.take(80) },
+                        label = { Text("Opción D (opcional)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
                 }
             },
             confirmButton = {
@@ -1536,6 +1574,8 @@ fun ChatScreen(
                         viewModel.sendPollMessage(
                             chatId, receiverId,
                             pollQuestionInput.trim(), pollOptionAInput.trim(), pollOptionBInput.trim(),
+                            optionC = pollOptionCInput.trim(),
+                            optionD = pollOptionDInput.trim(),
                             replyTo = replyTarget
                         )
                         replyTarget = null

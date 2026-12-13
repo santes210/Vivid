@@ -39,7 +39,9 @@ data class Story(
     val overlays: List<StoryOverlay> = emptyList(),
     // "public" | "close_friends": si es close_friends solo el autor y su
     // lista closeFriends pueden verla (además de la privacidad de cuenta).
-    val audience: String = "public"
+    val audience: String = "public",
+    // Portada elegida entre las destacadas del perfil (solo una a la vez).
+    val highlightCover: Boolean = false
 )
 
 /** Overlay → mapa Firestore (números como Double para tolerar Long/Double al leer). */
@@ -206,6 +208,7 @@ suspend fun buildVisibleStories(
             storageKey = doc.getString("storageKey").orEmpty(),
             hasUnseenStory = true,
             highlighted = doc.getBoolean("highlighted") == true,
+            highlightCover = doc.getBoolean("highlightCover") == true,
             overlays = parseStoryOverlays(doc),
             audience = doc.getString("audience") ?: "public"
         )

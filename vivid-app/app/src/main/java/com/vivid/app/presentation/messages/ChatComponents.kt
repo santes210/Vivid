@@ -359,6 +359,8 @@ internal fun PollMessageContent(message: Message, chatId: String, isMine: Boolea
     val scope = rememberCoroutineScope()
     var votesA by remember(message.id) { mutableIntStateOf(0) }
     var votesB by remember(message.id) { mutableIntStateOf(0) }
+    var votesC by remember(message.id) { mutableIntStateOf(0) }
+    var votesD by remember(message.id) { mutableIntStateOf(0) }
     var myChoice by remember(message.id) { mutableIntStateOf(-1) }
 
     DisposableEffect(message.id, chatId) {
@@ -372,14 +374,23 @@ internal fun PollMessageContent(message: Message, chatId: String, isMine: Boolea
                     if (error != null || snap == null) return@addSnapshotListener
                     var totalA = 0
                     var totalB = 0
+                    var totalC = 0
+                    var totalD = 0
                     var mine = -1
                     for (doc in snap.documents) {
                         val choice = (doc.getLong("choice") ?: 0L).toInt()
-                        if (choice == 0) totalA++ else if (choice == 1) totalB++
+                        when (choice) {
+                            0 -> totalA++
+                            1 -> totalB++
+                            2 -> totalC++
+                            3 -> totalD++
+                        }
                         if (doc.id == currentUserId) mine = choice
                     }
                     votesA = totalA
                     votesB = totalB
+                    votesC = totalC
+                    votesD = totalD
                     myChoice = mine
                 }
             onDispose { registration.remove() }
@@ -396,7 +407,20 @@ internal fun PollMessageContent(message: Message, chatId: String, isMine: Boolea
             )
         }
         Spacer(Modifier.height(VividSpace.xxs))
-        listOf(message.pollOptionA to 0, message.pollOptionB to 1).forEach { (label, choice) ->
+        val pollOptions = listOf(
+            message.pollOptionA to 0,
+            message.pollOptionB to 1,
+            message.pollOptionC to 2,
+            message.pollOptionD to 3
+        ).filter { it.first.isNotBlank() }
+        val totalVotesAll = votesA + votesB + votesC + votesD
+        fun votesFor(choice: Int): Int = when (choice) {
+            0 -> votesA
+            1 -> votesB
+            2 -> votesC
+            else -> votesD
+        }
+        pollOptions.forEach { (label, choice) ->
             val selected = myChoice == choice
             Surface(
                 shape = VividExpressiveShapes.ChipSelected,
@@ -435,19 +459,19 @@ internal fun PollMessageContent(message: Message, chatId: String, isMine: Boolea
                             Icon(Icons.Filled.Check, contentDescription = "Tu voto", modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(VividSpace.xxs))
                         }
-                        val total = votesA + votesB
+                        val total = totalVotesAll
                         if (total > 0) {
-                            val votes = if (choice == 0) votesA else votesB
+                            val votes = votesFor(choice)
                             Text(
                                 "${(votes * 100 + total / 2) / total}%",
                                 style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold)
                             )
                         }
                     }
-                    val totalVotes = votesA + votesB
+                    val totalVotes = totalVotesAll
                     if (totalVotes > 0) {
                         Spacer(Modifier.height(VividSpace.xxs))
-                        val fraction = (if (choice == 0) votesA else votesB).toFloat() / totalVotes
+                        val fraction = votesFor(choice).toFloat() / totalVotes
                         LinearWavyProgressIndicator(
                             progress = { fraction },
                             modifier = Modifier.fillMaxWidth().height(6.dp).clip(VividShapes.extraSmall),
@@ -458,7 +482,7 @@ internal fun PollMessageContent(message: Message, chatId: String, isMine: Boolea
                 }
             }
         }
-        val totalAll = votesA + votesB
+        val totalAll = votesA + votesB + votesC + votesD
         if (totalAll > 0) {
             Text(
                 "$totalAll voto(s)",
