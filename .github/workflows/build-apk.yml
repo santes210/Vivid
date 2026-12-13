@@ -183,7 +183,7 @@ jobs:
 
       - name: Upload lint reports
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: lint-reports-release-vc${{ github.run_number }}
           path: |
@@ -247,7 +247,7 @@ jobs:
           python3 scripts/apk-sha1.py "$OUTPUT_APK"
 
       - name: Upload signed release APK
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: vivid-signed-release-vc${{ github.run_number }}
           path: ${{ steps.apk.outputs.apk_path }}
@@ -339,7 +339,7 @@ jobs:
           ls -lh "$OUTPUT_AAB"
 
       - name: Upload signed release AAB (Google Play)
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: vivid-signed-release-aab-vc${{ github.run_number }}
           path: ${{ steps.aab.outputs.aab_path }}
@@ -349,7 +349,7 @@ jobs:
       # mapping.txt hace falta para desofuscar crashes de Play / Firebase.
       - name: Upload R8 mapping
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: r8-mapping-vc${{ github.run_number }}
           path: vivid-app/app/build/outputs/mapping/release/mapping.txt
@@ -369,7 +369,7 @@ jobs:
 
       - name: Upload Room schemas
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: room-schemas
           path: vivid-app/app/schemas/
