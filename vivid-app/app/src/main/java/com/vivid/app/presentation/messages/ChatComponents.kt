@@ -41,6 +41,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 @Composable
 internal fun RecordingBar(durationMs: Long, onCancel: () -> Unit, onSend: () -> Unit) {
@@ -261,6 +262,9 @@ internal fun VoiceMessageContent(message: Message, isMine: Boolean, onResignVoic
     var isPlaying by remember(message.id) { mutableStateOf(false) }
     var progress by remember(message.id) { mutableFloatStateOf(0f) }
     var showError by remember { mutableStateOf(false) }
+    var transcript by remember(message.id) { mutableStateOf<String?>(null) }
+    var transcribing by remember(message.id) { mutableStateOf(false) }
+    val transcribeScope = rememberCoroutineScope()
     val ctx = LocalContext.current
     val player = remember(message.voiceUrl) {
         ExoPlayer.Builder(ctx).build().apply {
@@ -332,6 +336,34 @@ internal fun VoiceMessageContent(message: Message, isMine: Boolean, onResignVoic
         }
         Spacer(Modifier.height(VividSpace.xxs))
         MessageMetaRow(message = message, isMine = isMine, showResignVoice = showError, onResignVoice = onResignVoice)
+        if (transcript != null) {
+            Spacer(Modifier.height(VividSpace.xxs))
+            Text(
+                text = transcript!!,
+                style = MaterialTheme.typography.bodySmall,
+                color = if (isMine) MaterialTheme.colorScheme.onPrimaryContainer
+                else MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        } else if (message.voiceUrl.isNotBlank()) {
+            TextButton(
+                onClick = {
+                    if (!transcribing) {
+                        transcribing = true
+                        transcribeScope.launch {
+                            val result = com.vivid.app.util.VoiceTranscriber.transcribeUrl(ctx, message.voiceUrl)
+                            transcribing = false
+                            result.onSuccess { transcript = it }
+                        }
+                    }
+                },
+                enabled = !transcribing,
+                contentPadding = PaddingValues(horizontal = VividSpace.xxs, vertical = 0.dp)
+            ) {
+                Icon(Icons.Default.Subtitles, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(VividSpace.xxs))
+                Text(if (transcribing) "Transcribiendo…" else "Transcribir")
+            }
+        }
     }
 }
 

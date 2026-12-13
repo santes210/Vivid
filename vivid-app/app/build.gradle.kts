@@ -390,6 +390,10 @@ dependencies {
     implementation(libs.androidx.camera.extensions)
     implementation(libs.androidx.camera.video)
     implementation(libs.mlkit.barcode.scanning)
+    // Voz a texto on-device (notas de voz del chat) y traducción de captions.
+    implementation(libs.mlkit.genai.speech.recognition)
+    implementation(libs.mlkit.translate)
+    implementation(libs.mlkit.language.id)
 
     // Permisos con ActivityResultContracts oficial (sin accompanist).
 

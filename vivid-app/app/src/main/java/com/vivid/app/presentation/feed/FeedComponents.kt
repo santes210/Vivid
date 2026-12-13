@@ -499,6 +499,9 @@ internal fun PostCard(
     val haptics = rememberVividHaptics()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    var translatedCaption by remember(post.id) { mutableStateOf<String?>(null) }
+    var showTranslated by remember(post.id) { mutableStateOf(false) }
+    var translating by remember(post.id) { mutableStateOf(false) }
     val msgSavedToGallery = stringResource(R.string.saved_to_gallery)
     val msgSaveToGalleryFailed = stringResource(R.string.save_to_gallery_failed)
 
@@ -686,17 +689,58 @@ internal fun PostCard(
         // ── Caption ──
         // Los #hashtags son tocables: abren Explorar filtrado por el tag.
         if (post.caption.isNotBlank()) {
-            Row(modifier = Modifier.padding(horizontal = VividSpace.m, vertical = VividSpace.xxs)) {
+            Row(
+                modifier = Modifier.padding(horizontal = VividSpace.m, vertical = VividSpace.xxs),
+                verticalAlignment = Alignment.Top
+            ) {
                 Text(post.username, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold))
                 Spacer(Modifier.width(6.dp))
                 VividHashtagCaption(
-                    caption = post.caption,
+                    caption = if (showTranslated && translatedCaption != null) translatedCaption!! else post.caption,
                     modifier = Modifier.weight(1f),
                     style = MaterialTheme.typography.bodyMedium,
                     maxLines = 3,
                     overflow = TextOverflow.Ellipsis,
                     onHashtagClick = onHashtagClick
                 )
+                IconButton(
+                    onClick = {
+                        if (showTranslated) {
+                            showTranslated = false
+                        } else if (translatedCaption != null) {
+                            showTranslated = true
+                        } else if (!translating) {
+                            translating = true
+                            scope.launch {
+                                val result = com.vivid.app.util.TextTranslator.translateIfNeeded(
+                                    context, post.caption
+                                )
+                                translating = false
+                                result.onSuccess { translated ->
+                                    translatedCaption = translated
+                                    showTranslated = translated != post.caption
+                                }
+                            }
+                        }
+                    },
+                    enabled = !translating,
+                    modifier = Modifier.size(36.dp)
+                ) {
+                    if (translating) {
+                        LoadingIndicator(
+                            modifier = Modifier.size(18.dp),
+                            polygons = VividMaterialShapes.LoadingSequence
+                        )
+                    } else {
+                        Icon(
+                            Icons.Default.Translate,
+                            contentDescription = if (showTranslated) "Ver original" else "Traducir",
+                            tint = if (showTranslated) MaterialTheme.colorScheme.primary
+                            else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
             }
         }
 

@@ -58,6 +58,10 @@ leakcanary = "2.14"
 orgJson = "20260814"
 # Escaneo de QR de perfiles (completa el QR que ya se genera al compartir).
 mlkitBarcode = "17.3.0"
+# ML Kit on-device: transcripción de voz (GenAI), traducción y detección de idioma.
+mlkitGenaiSpeech = "1.0.0-beta1"
+mlkitTranslate = "17.0.3"
+mlkitLanguageId = "17.0.6"
 # Robolectric: framework Android real en JVM para tests que tocan
 # Firebase/OkHttp (los stubs de android.jar rompen FirebasePerf).
 robolectric = "4.18.1"
@@ -164,6 +168,9 @@ leakcanary-android = { group = "com.squareup.leakcanary", name = "leakcanary-and
 org-json = { group = "org.json", name = "json", version.ref = "orgJson" }
 robolectric = { group = "org.robolectric", name = "robolectric", version.ref = "robolectric" }
 mlkit-barcode-scanning = { group = "com.google.mlkit", name = "barcode-scanning", version.ref = "mlkitBarcode" }
+mlkit-genai-speech-recognition = { group = "com.google.mlkit", name = "genai-speech-recognition", version.ref = "mlkitGenaiSpeech" }
+mlkit-translate = { group = "com.google.mlkit", name = "translate", version.ref = "mlkitTranslate" }
+mlkit-language-id = { group = "com.google.mlkit", name = "language-id", version.ref = "mlkitLanguageId" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }
