@@ -62,6 +62,7 @@ object SettingsManager {
     private const val KEY_DOWNLOAD_QUALITY = "download_quality"
     private const val KEY_ACTIVITY_STATUS = "activity_status"
     private const val KEY_APP_LOCK = "app_lock_enabled"
+    private const val KEY_UI_SCALE = "ui_scale"
     private const val KEY_CACHE_SIZE = "cache_size_mb"
     private const val KEY_LAST_CACHE_CLEAR = "last_cache_clear"
     private const val KEY_PERM_ONBOARDING_DONE = "perm_onboarding_done"
@@ -124,6 +125,10 @@ object SettingsManager {
         private set
     var appLockEnabled by mutableStateOf(false)
         private set
+
+    /** Escala de densidad de TODA la interfaz (1.0 = predeterminado M3). */
+    var uiScale by mutableStateOf(1.0f)
+        private set
     var simulatedCacheSizeMB by mutableStateOf(0f)
         private set
     var lastCacheClearAt by mutableStateOf(0L)
@@ -166,6 +171,7 @@ object SettingsManager {
         downloadQualityOption = prefs.getString(KEY_DOWNLOAD_QUALITY, "Alta (HD)") ?: "Alta (HD)"
         activityStatusEnabled = prefs.getBoolean(KEY_ACTIVITY_STATUS, true)
         appLockEnabled = prefs.getBoolean(KEY_APP_LOCK, false)
+        uiScale = prefs.getFloat(KEY_UI_SCALE, 1.0f).coerceIn(0.85f, 1.15f)
         simulatedCacheSizeMB = prefs.getFloat(KEY_CACHE_SIZE, 0f)
         lastCacheClearAt = prefs.getLong(KEY_LAST_CACHE_CLEAR, 0L)
         permissionsOnboardingCompleted = prefs.getBoolean(KEY_PERM_ONBOARDING_DONE, false)
@@ -306,6 +312,12 @@ object SettingsManager {
         activityStatusEnabled = value
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .edit().putBoolean(KEY_ACTIVITY_STATUS, value).apply()
+    }
+
+    fun setUiScale(context: Context, value: Float) {
+        uiScale = value.coerceIn(0.85f, 1.15f)
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit().putFloat(KEY_UI_SCALE, uiScale).apply()
     }
 
     fun setAppLockEnabled(context: Context, value: Boolean) {

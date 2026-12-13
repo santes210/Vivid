@@ -19,6 +19,7 @@ import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
 import com.vivid.app.util.LocaleManager
+import com.vivid.app.util.SettingsManager
 
 /**
  * Theme principal de Vivid — Material 3 Expressive real (material3 1.5.0-alpha).
@@ -95,9 +96,16 @@ fun VividTheme(
     // (Configuration.fontScale). Los `sp` de Compose ya la respetan; volver a
     // multiplicar VividTypography aquí la duplicaría. LocalFontScale se expone
     // solo para los pocos tamaños que se calculan a mano (dp de iconos, etc.).
+    val baseDensity = androidx.compose.ui.platform.LocalDensity.current
     CompositionLocalProvider(
         LocalFontScale provides LocaleManager.fontScale,
-        LocalVividAccents provides accents
+        LocalVividAccents provides accents,
+        // Escala de interfaz (Ajustes): encoge/agranda TODO el layout (dp)
+        // sin tocar la escala de fuente del sistema.
+        androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(
+            density = baseDensity.density * SettingsManager.uiScale,
+            fontScale = baseDensity.fontScale
+        )
     ) {
         MaterialExpressiveTheme(
             colorScheme = colorScheme,

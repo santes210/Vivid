@@ -499,6 +499,8 @@ fun AparienciaSettingsScreen(
     var showThemeDialog by remember { mutableStateOf(false) }
     var showLangDialog by remember { mutableStateOf(false) }
     var showFontDialog by remember { mutableStateOf(false) }
+    var showUiScaleDialog by remember { mutableStateOf(false) }
+    val uiScale = SettingsManager.uiScale
     val scope = rememberCoroutineScope()
 
     // Re-suscribirse a los valores del LocaleManager para reflejar el estado
@@ -628,7 +630,19 @@ fun AparienciaSettingsScreen(
                         subtitle = stringResource(com.vivid.app.R.string.font_size_subtitle),
                         icon = Icons.Outlined.TextFields,
                         value = fontLabel,
-                        onClick = { showFontDialog = true }
+                        onClick = { showFontDialog = true },
+                        showDivider = true
+                    )
+                    VividSettingsItem(
+                        title = "Tamaño de la interfaz",
+                        subtitle = "Compacta los elementos y espacios",
+                        icon = Icons.Outlined.Straighten,
+                        value = when {
+                            uiScale < 0.95f -> "Compacta"
+                            uiScale > 1.05f -> "Cómoda"
+                            else -> "Predeterminado"
+                        },
+                        onClick = { showUiScaleDialog = true }
                     )
                 }
             }
@@ -702,6 +716,42 @@ fun AparienciaSettingsScreen(
             containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
         )
     }
+    if (showUiScaleDialog) {
+        val uiOptions = listOf(
+            0.88f to "Compacta",
+            1.0f to "Predeterminado",
+            1.12f to "Cómoda"
+        )
+        VividAlertDialog(
+            onDismissRequest = { showUiScaleDialog = false },
+            title = { Text("Tamaño de la interfaz", fontWeight = FontWeight.Bold) },
+            text = {
+                Column {
+                    uiOptions.forEach { (scale, label) ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth().clickable {
+                                SettingsManager.setUiScale(context, scale)
+                                showUiScaleDialog = false
+                            }.padding(vertical = VividSpace.s, horizontal = VividSpace.xs),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            RadioButton(
+                                selected = kotlin.math.abs(uiScale - scale) < 0.01f,
+                                onClick = {
+                                    SettingsManager.setUiScale(context, scale)
+                                    showUiScaleDialog = false
+                                }
+                            )
+                            Spacer(Modifier.width(VividSpace.s)); Text(label)
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { showUiScaleDialog = false }) { Text("Cerrar") } },
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
+        )
+    }
+
     if (showFontDialog) {
         val options = listOf(
             com.vivid.app.util.LocaleManager.FONT_SCALES[0] to stringResource(com.vivid.app.R.string.font_size_small),
