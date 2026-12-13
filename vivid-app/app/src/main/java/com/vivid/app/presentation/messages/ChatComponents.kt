@@ -240,12 +240,20 @@ fun MessageBubble(
                             "voice" -> VoiceMessageContent(message = message, isMine = isMine, onResignVoice = onResignVoice, playbackAllowed = !pauseMedia)
                             "sticker" -> Column {
                                 val stickerCd = stringResource(R.string.chat_sticker_cd)
+                                if (message.imageUrl.isNotBlank()) {
+                                    com.vivid.app.ui.components.VividAsyncImage(
+                                        model = message.imageUrl,
+                                        contentDescription = stickerCd,
+                                        modifier = Modifier.size(180.dp).clip(VividExpressiveShapes.Media)
+                                    )
+                                } else {
                                 Text(
                                     text = message.text,
                                     fontSize = 72.sp,
                                     lineHeight = 80.sp,
                                     modifier = Modifier.semantics { contentDescription = stickerCd }
                                 )
+                                }
                                 Spacer(Modifier.height(3.dp))
                                 MessageMetaRow(message = message, isMine = isMine)
                             }

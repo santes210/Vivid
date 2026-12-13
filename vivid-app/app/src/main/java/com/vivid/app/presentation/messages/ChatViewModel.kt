@@ -1206,6 +1206,22 @@ class ChatViewModel @Inject constructor(
         }
     }
 
+    /**
+     * Sube un sticker personalizado (PNG) a B2 y lo envía como mensaje
+     * tipo sticker con imagen. El archivo ya es el render final del editor.
+     */
+    fun sendCustomSticker(chatId: String, receiverId: String, file: java.io.File) {
+        viewModelScope.launch {
+            runCatching {
+                require(file.exists() && file.length() > 0) { "Sin imagen de sticker" }
+                val key = "chat_images/$chatId/sticker_${file.nameWithoutExtension}.png"
+                val url = storage.uploadFile(file.absolutePath, key)
+                require(url.isNotBlank()) { "El servidor no devolvió el sticker" }
+                chatRepository.sendStickerMessage(chatId, receiverId, emoji = "", imageUrl = url, imageKey = key)
+            }.onFailure { showError(it.message ?: "No se pudo enviar el sticker") }
+        }
+    }
+
     /** Reenvía una copia del mensaje a otro chat (DM resuelve su receptor del id). */
     fun forwardMessage(targetChatId: String, source: Message) {
         val targetReceiver = if (targetChatId.startsWith("group_")) {

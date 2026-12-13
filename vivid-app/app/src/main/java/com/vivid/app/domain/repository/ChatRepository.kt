@@ -843,12 +843,14 @@ class ChatRepository @Inject constructor(
         receiverId: String,
         emoji: String,
         messageId: String = java.util.UUID.randomUUID().toString(),
+        imageUrl: String = "",
+        imageKey: String = "",
         replyToId: String = "",
         replyPreview: String = "",
         replySenderName: String = ""
     ) {
         val senderId = currentUserId
-        require(senderId.isNotBlank() && emoji.isNotBlank()) { "Sticker no válido" }
+        require(senderId.isNotBlank() && (emoji.isNotBlank() || imageUrl.isNotBlank())) { "Sticker no válido" }
         val isGroup = chatId.startsWith("group_")
         val participants: List<String>
         val receiverForDoc: String
@@ -874,6 +876,10 @@ class ChatRepository @Inject constructor(
             "isDelivered" to false,
             "replyToStoryId" to ""
         )
+        if (imageUrl.isNotBlank()) {
+            messageData["imageUrl"] = imageUrl
+            if (imageKey.isNotBlank()) messageData["imageKey"] = imageKey
+        }
         if (senderName.isNotBlank()) messageData["senderName"] = senderName
         messageData.putReply(replyToId, replyPreview, replySenderName)
         val created = persistOutgoingMessage(
@@ -881,7 +887,7 @@ class ChatRepository @Inject constructor(
             receiverId = receiverForDoc,
             messageId = messageId,
             messageData = messageData,
-            lastMessage = emoji,
+            lastMessage = emoji.ifBlank { "🖼️ Sticker" },
             lastMessageType = "sticker",
             now = now,
             groupParticipants = if (isGroup) participants else null
@@ -892,6 +898,7 @@ class ChatRepository @Inject constructor(
                     MessageEntity(
                         id = messageId, chatId = chatId, senderId = senderId,
                         text = emoji, timestamp = now, type = "sticker",
+                        imageUrl = imageUrl, imageKey = imageKey,
                         senderName = senderName
                     )
                 )
@@ -928,7 +935,10 @@ class ChatRepository @Inject constructor(
                 source.pollQuestion.ifBlank { source.text },
                 source.pollOptionA, source.pollOptionB
             )
-            "sticker" -> sendStickerMessage(targetChatId, targetReceiverId, source.text)
+            "sticker" -> sendStickerMessage(
+                targetChatId, targetReceiverId, source.text,
+                imageUrl = source.imageUrl, imageKey = source.imageKey
+            )
             else -> {
                 if (isGroup) {
                     sendGroupMessage(targetChatId, source.text)

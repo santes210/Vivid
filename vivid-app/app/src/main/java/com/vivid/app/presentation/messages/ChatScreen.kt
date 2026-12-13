@@ -69,6 +69,9 @@ import com.vivid.app.util.formatVoiceDuration
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import java.io.File
 import androidx.compose.ui.graphics.vector.ImageVector
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -121,6 +124,8 @@ fun ChatScreen(
     var showStickerSheet by remember { mutableStateOf(false) }
     var stickerCategory by remember { mutableStateOf("Recientes") }
     var recentStickers by remember { mutableStateOf(loadRecentStickers(context)) }
+    var customStickers by remember { mutableStateOf(com.vivid.app.util.CustomStickerStore.list(context)) }
+    var stickerEditorSource by remember { mutableStateOf<android.graphics.Bitmap?>(null) }
     var groupParticipantCount by remember(chatId) { mutableIntStateOf(0) }
     var replyTarget by remember(chatId) { mutableStateOf<Message?>(null) }
     val sendStickerAndRemember = { emoji: String ->
@@ -194,6 +199,24 @@ fun ChatScreen(
         if (uri != null) {
             viewModel.sendImage(chatId, receiverId, uri, replyTarget)
             replyTarget = null
+        }
+    }
+
+    // Creador de stickers: imagen estática (sin GIF) -> editor -> PNG 512.
+    val stickerImagePicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri: Uri? ->
+        if (uri != null) {
+            val bmp = decodeStaticImageDownscaled(context, uri)
+            if (bmp != null) {
+                stickerEditorSource = bmp
+            } else {
+                android.widget.Toast.makeText(
+                    context,
+                    "Solo imágenes estáticas (sin GIF)",
+                    android.widget.Toast.LENGTH_SHORT
+                ).show()
+            }
         }
     }
 
@@ -1516,7 +1539,21 @@ fun ChatScreen(
                     style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
                     modifier = Modifier.padding(bottom = VividSpace.s)
                 )
+                FilledTonalButton(
+                    onClick = {
+                        stickerImagePicker.launch(
+                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                        )
+                    },
+                    modifier = Modifier.fillMaxWidth().padding(bottom = VividSpace.s),
+                    shape = VividExpressiveShapes.SecondaryButton
+                ) {
+                    Icon(Icons.Default.Add, contentDescription = null)
+                    Spacer(Modifier.width(VividSpace.xxs))
+                    Text("Crear sticker desde imagen")
+                }
                 val stickerCategories = linkedMapOf(
+                    "Mis stickers" to emptyList<String>(),
                     "Recientes" to recentStickers.ifEmpty {
                         listOf("😂", "🥰", "🔥", "❤️", "👍", "🎉")
                     },
@@ -1551,7 +1588,48 @@ fun ChatScreen(
                     }
                 }
                 val stickers = stickerCategories[stickerCategory].orEmpty()
-                if (stickers.isEmpty()) {
+                if (stickerCategory == "Mis stickers") {
+                    if (customStickers.isEmpty()) {
+                        Text(
+                            "Todavía no tienes stickers personalizados. Crea el primero con el botón de arriba.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    } else {
+                        LazyVerticalGrid(
+                            columns = GridCells.Fixed(4),
+                            modifier = Modifier.fillMaxWidth().height(300.dp),
+                            horizontalArrangement = Arrangement.spacedBy(VividSpace.xxs),
+                            verticalArrangement = Arrangement.spacedBy(VividSpace.xxs)
+                        ) {
+                            items(customStickers, key = { it.name }) { file ->
+                                Box(
+                                    modifier = Modifier
+                                        .clip(VividExpressiveShapes.SmallCard)
+                                        .clickable {
+                                            viewModel.sendCustomSticker(chatId, receiverId, file)
+                                            showStickerSheet = false
+                                        }
+                                ) {
+                                    AsyncImage(
+                                        model = file,
+                                        contentDescription = "Mi sticker",
+                                        modifier = Modifier.fillMaxWidth().aspectRatio(1f).padding(VividSpace.xxs)
+                                    )
+                                    IconButton(
+                                        onClick = {
+                                            com.vivid.app.util.CustomStickerStore.delete(context, file)
+                                            customStickers = com.vivid.app.util.CustomStickerStore.list(context)
+                                        },
+                                        modifier = Modifier.align(Alignment.TopEnd).size(28.dp)
+                                    ) {
+                                        Icon(Icons.Default.Close, contentDescription = "Borrar sticker", modifier = Modifier.size(16.dp))
+                                    }
+                                }
+                            }
+                        }
+                    }
+                } else if (stickers.isEmpty()) {
                     Text(
                         "Aún no has enviado stickers. Elige uno de otra categoría.",
                         style = MaterialTheme.typography.bodyMedium,
@@ -1579,6 +1657,24 @@ fun ChatScreen(
                 }
             }
         }
+    }
+
+    stickerEditorSource?.let { bmp ->
+        StickerEditorDialog(
+            source = bmp,
+            onDismiss = { stickerEditorSource = null },
+            onSave = { rendered ->
+                com.vivid.app.util.CustomStickerStore.save(context, rendered)
+                customStickers = com.vivid.app.util.CustomStickerStore.list(context)
+                stickerCategory = "Mis stickers"
+                stickerEditorSource = null
+                android.widget.Toast.makeText(
+                    context,
+                    "Sticker guardado en Mis stickers",
+                    android.widget.Toast.LENGTH_SHORT
+                ).show()
+            }
+        )
     }
 
     viewerReelId?.let { id ->
@@ -1618,4 +1714,33 @@ private fun loadRecentStickers(context: android.content.Context): List<String> {
 private fun saveRecentStickers(context: android.content.Context, stickers: List<String>) {
     context.getSharedPreferences("chat_stickers", android.content.Context.MODE_PRIVATE)
         .edit().putString("recent", stickers.joinToString(",")).apply()
+}
+
+
+/** Decodifica una imagen estática (rechaza GIF) reducida a máx. 1024px para el editor. */
+private fun decodeStaticImageDownscaled(context: android.content.Context, uri: Uri): Bitmap? {
+    return runCatching {
+        if (context.contentResolver.getType(uri) == "image/gif") return null
+        context.contentResolver.openInputStream(uri)?.use { input ->
+            val header = ByteArray(6)
+            val read = input.read(header)
+            if (read >= 4 && header[0] == 'G'.code.toByte() && header[1] == 'I'.code.toByte() &&
+                header[2] == 'F'.code.toByte()) {
+                return null
+            }
+        } ?: return null
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+        var sample = 1
+        var w = bounds.outWidth
+        var h = bounds.outHeight
+        while (maxOf(w, h) > 1024) {
+            sample *= 2
+            w /= 2
+            h /= 2
+        }
+        val opts = BitmapFactory.Options().apply { inSampleSize = sample }
+        context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, opts) }
+    }.getOrNull()
 }
