@@ -12,6 +12,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
@@ -69,6 +70,17 @@ private fun audioPermissionToRequest(): String =
  * SliderState (1.5), ToggleButton, ButtonGroup de velocidad e indicadores
  * ondulados.
  */
+private enum class DeviceMusicFilter { ALL, LONG, WITH_ARTIST }
+
+private enum class DeviceMusicSort { TITLE, ARTIST, LONGEST, SHORTEST }
+
+private fun hasKnownArtist(artist: String): Boolean {
+    val a = artist.trim()
+    return a.isNotBlank() &&
+        !a.equals("<unknown>", ignoreCase = true) &&
+        !a.equals("unknown", ignoreCase = true)
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MusicPlayerScreen(onBack: () -> Unit) {
@@ -96,6 +108,8 @@ fun MusicPlayerScreen(onBack: () -> Unit) {
 
     var query by remember { mutableStateOf("") }
     var queue by remember { mutableStateOf<List<MusicTrackUi>>(emptyList()) }
+    var deviceFilter by remember { mutableStateOf(DeviceMusicFilter.ALL) }
+    var deviceSort by remember { mutableStateOf(DeviceMusicSort.TITLE) }
 
     fun filtered(tracks: List<MusicTrackUi>): List<MusicTrackUi> {
         val q = query.trim().lowercase()
@@ -106,7 +120,23 @@ fun MusicPlayerScreen(onBack: () -> Unit) {
         }
     }
 
-    val visibleDevice = remember(deviceTracks, query) { filtered(deviceTracks) }
+    val visibleDevice = remember(deviceTracks, query, deviceFilter, deviceSort) {
+        val searched = filtered(deviceTracks)
+        val byRule = when (deviceFilter) {
+            DeviceMusicFilter.ALL -> searched
+            DeviceMusicFilter.LONG -> searched.filter { it.durationMs > 60_000 }
+            DeviceMusicFilter.WITH_ARTIST -> searched.filter { hasKnownArtist(it.artist) }
+        }
+        when (deviceSort) {
+            DeviceMusicSort.TITLE -> byRule.sortedBy { it.title.lowercase() }
+            DeviceMusicSort.ARTIST -> byRule.sortedWith(
+                compareBy({ it.artist.lowercase() }, { it.title.lowercase() })
+            )
+            DeviceMusicSort.LONGEST -> byRule.sortedByDescending { it.durationMs }
+            DeviceMusicSort.SHORTEST -> byRule.sortedBy { it.durationMs }
+        }
+    }
+    val deviceTotalMs = remember(deviceTracks) { deviceTracks.sumOf { it.durationMs } }
     val visibleVivid = remember(query) { filtered(vividLibraryTracks()) }
     val currentTrack = queue.getOrNull(state.index)
 
@@ -355,10 +385,70 @@ fun MusicPlayerScreen(onBack: () -> Unit) {
             // ── Tu música (dispositivo) ──
             if (permissionGranted && visibleDevice.isNotEmpty()) {
                 item {
-                    Text(
-                        "Tu música · ${deviceTracks.size}",
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
-                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(VividSpace.xs)) {
+                        Text(
+                            "Tu música · ${deviceTracks.size}",
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
+                        )
+                        Text(
+                            "${visibleDevice.size} canciones · ${formatMusicTime(deviceTotalMs)} en total",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(VividSpace.xs)) {
+                            item {
+                                FilterChip(
+                                    selected = deviceFilter == DeviceMusicFilter.ALL,
+                                    onClick = { deviceFilter = DeviceMusicFilter.ALL },
+                                    label = { Text("Todas") }
+                                )
+                            }
+                            item {
+                                FilterChip(
+                                    selected = deviceFilter == DeviceMusicFilter.LONG,
+                                    onClick = { deviceFilter = DeviceMusicFilter.LONG },
+                                    label = { Text("Más de 1 min") }
+                                )
+                            }
+                            item {
+                                FilterChip(
+                                    selected = deviceFilter == DeviceMusicFilter.WITH_ARTIST,
+                                    onClick = { deviceFilter = DeviceMusicFilter.WITH_ARTIST },
+                                    label = { Text("Con autor") }
+                                )
+                            }
+                        }
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(VividSpace.xs)) {
+                            item {
+                                FilterChip(
+                                    selected = deviceSort == DeviceMusicSort.TITLE,
+                                    onClick = { deviceSort = DeviceMusicSort.TITLE },
+                                    label = { Text("Título") }
+                                )
+                            }
+                            item {
+                                FilterChip(
+                                    selected = deviceSort == DeviceMusicSort.ARTIST,
+                                    onClick = { deviceSort = DeviceMusicSort.ARTIST },
+                                    label = { Text("Artista") }
+                                )
+                            }
+                            item {
+                                FilterChip(
+                                    selected = deviceSort == DeviceMusicSort.LONGEST,
+                                    onClick = { deviceSort = DeviceMusicSort.LONGEST },
+                                    label = { Text("Más largas") }
+                                )
+                            }
+                            item {
+                                FilterChip(
+                                    selected = deviceSort == DeviceMusicSort.SHORTEST,
+                                    onClick = { deviceSort = DeviceMusicSort.SHORTEST },
+                                    label = { Text("Más cortas") }
+                                )
+                            }
+                        }
+                    }
                 }
                 itemsIndexed(visibleDevice, key = { _, track -> track.id }) { index, track ->
                     val isCurrent = currentTrack?.id == track.id && queue == visibleDevice
@@ -375,7 +465,11 @@ fun MusicPlayerScreen(onBack: () -> Unit) {
             } else if (permissionGranted && !loadingDevice) {
                 item {
                     Text(
-                        "No se encontró música en este dispositivo.",
+                        if (deviceTracks.isEmpty()) {
+                            "No se encontró música en este dispositivo."
+                        } else {
+                            "Ninguna canción coincide con la búsqueda o el filtro actual."
+                        },
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )

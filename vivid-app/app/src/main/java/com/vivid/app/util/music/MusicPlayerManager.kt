@@ -3,6 +3,9 @@ package com.vivid.app.util.music
 import android.content.ComponentName
 import android.content.Context
 import android.net.Uri
+import android.media.MediaMetadataRetriever
+import android.os.Build
+import android.os.Environment
 import android.provider.MediaStore
 import androidx.core.content.ContextCompat
 import androidx.media3.common.C
@@ -33,7 +36,9 @@ data class MusicTrackUi(
     val durationMs: Long = 0L,
     val mediaUri: Uri,
     val artworkUri: Uri? = null,
-    val isAsset: Boolean = false
+    val isAsset: Boolean = false,
+    // Ruta real del archivo (DATA de MediaStore): para enriquecer metadatos/portada.
+    val dataPath: String = ""
 ) {
     fun toMediaItem(): MediaItem =
         MediaItem.Builder()
@@ -87,61 +92,237 @@ fun vividLibraryTracks(): List<MusicTrackUi> =
     }
 
 /**
- * Música local del dispositivo vía MediaStore (requiere permiso de audio
- * concedido: READ_MEDIA_AUDIO en API 33+, READ_EXTERNAL_STORAGE antes).
+ * Música local del dispositivo (requiere permiso de audio concedido):
+ * MediaStore de todos los volúmenes sin filtro IS_MUSIC + barrido de
+ * carpetas habituales, enriquecida con metadatos/portada del propio
+ * archivo y filtrada a canciones reales (>1 min, o cortas con autor).
  * Devuelve vacío si no hay permiso o no hay canciones.
+ */
+private fun isKnownArtist(artist: String): Boolean {
+    val a = artist.trim()
+    return a.isNotBlank() &&
+        !a.equals("<unknown>", ignoreCase = true) &&
+        !a.equals("unknown", ignoreCase = true) &&
+        !a.equals("null", ignoreCase = true)
+}
+
+/** Canción "de verdad" para la biblioteca: >1 minuto, o corta pero con autor. */
+private fun isRealSong(durationMs: Long, artist: String): Boolean =
+    durationMs > 60_000L || (durationMs > 0L && isKnownArtist(artist))
+
+private fun enrichFromFile(context: Context, track: MusicTrackUi): MusicTrackUi {
+    val path = track.dataPath
+    if (path.isBlank()) return track
+    var title = track.title
+    var artist = track.artist
+    var album = track.album
+    var duration = track.durationMs
+    var artwork = track.artworkUri
+    val retriever = MediaMetadataRetriever()
+    try {
+        retriever.setDataSource(path)
+        if (title.isBlank() || title == "Sin título") {
+            retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_TITLE)
+                ?.takeIf { it.isNotBlank() }?.let { title = it }
+        }
+        if (!isKnownArtist(artist)) {
+            retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ARTIST)
+                ?.takeIf { isKnownArtist(it) }?.let { artist = it }
+        }
+        if (album.isBlank()) {
+            retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ALBUM)
+                ?.takeIf { it.isNotBlank() }?.let { album = it }
+        }
+        if (duration <= 0L) {
+            duration = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
+                ?.toLongOrNull() ?: duration
+        }
+        if (artwork == null) {
+            val picture = retriever.embeddedPicture
+            if (picture != null && picture.isNotEmpty()) {
+                val artDir = java.io.File(context.cacheDir, "music_art").apply { mkdirs() }
+                val artFile = java.io.File(artDir, "${track.id}.jpg")
+                if (!artFile.exists()) artFile.writeBytes(picture)
+                artwork = Uri.fromFile(artFile)
+            }
+        }
+    } catch (_: Exception) {
+        // Archivo no legible directamente (scoped storage): se conserva lo de MediaStore.
+    } finally {
+        runCatching { retriever.release() }
+    }
+    return track.copy(
+        title = title,
+        artist = artist,
+        album = album,
+        durationMs = duration,
+        artworkUri = artwork
+    )
+}
+
+private fun lookupContentUriByPath(context: Context, path: String): Uri? {
+    return try {
+        val collection = MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
+        context.contentResolver.query(
+            collection,
+            arrayOf(MediaStore.Audio.Media._ID),
+            "${MediaStore.Audio.Media.DATA} = ?",
+            arrayOf(path),
+            null
+        )?.use { cursor ->
+            if (cursor.moveToFirst()) {
+                Uri.withAppendedPath(collection, cursor.getLong(0).toString())
+            } else {
+                null
+            }
+        }
+    } catch (_: Exception) {
+        null
+    }
+}
+
+/**
+ * Busca la música del dispositivo en TODOS los sitios razonables:
+ *  1. MediaStore de cada volumen (almacenamiento primario + tarjeta SD),
+ *     sin filtrar por IS_MUSIC: entran descargas, podcasts y grabaciones
+ *     indexadas como audio aunque no sean "música".
+ *  2. Barrido de las carpetas habituales (Music, Download, Podcasts,
+ *     Audiobooks, Ringtones) con resolución de su content:// en MediaStore.
+ * Después enriquece autor/portada desde el propio archivo cuando falta y
+ * aplica la regla de biblioteca: duración > 1 minuto, o corta con autor.
  */
 suspend fun loadDeviceMusicTracks(context: Context): List<MusicTrackUi> =
     withContext(Dispatchers.IO) {
-        val tracks = mutableListOf<MusicTrackUi>()
+        val byPath = linkedMapOf<String, MusicTrackUi>()
+
+        fun upsert(track: MusicTrackUi) {
+            val key = track.dataPath.ifBlank { track.mediaUri.toString() }
+            val previous = byPath[key]
+            val richer = previous == null ||
+                (previous.artworkUri == null && track.artworkUri != null) ||
+                (!isKnownArtist(previous.artist) && isKnownArtist(track.artist))
+            if (richer) byPath[key] = track
+        }
+
+        // 1) MediaStore en todos los volúmenes + colección interna
+        val collections = mutableListOf<Uri>()
         try {
-            val collection = MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
-            val projection = arrayOf(
-                MediaStore.Audio.Media._ID,
-                MediaStore.Audio.Media.TITLE,
-                MediaStore.Audio.Media.ARTIST,
-                MediaStore.Audio.Media.ALBUM,
-                MediaStore.Audio.Media.DURATION,
-                MediaStore.Audio.Media.ALBUM_ID
-            )
-            context.contentResolver.query(
-                collection,
-                projection,
-                "${MediaStore.Audio.Media.IS_MUSIC} != 0",
-                null,
-                "${MediaStore.Audio.Media.TITLE} ASC"
-            )?.use { cursor ->
-                val idCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media._ID)
-                val titleCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.TITLE)
-                val artistCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.ARTIST)
-                val albumCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.ALBUM)
-                val durationCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DURATION)
-                val albumIdCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.ALBUM_ID)
-                while (cursor.moveToNext()) {
-                    val audioId = cursor.getLong(idCol)
-                    val albumId = cursor.getLong(albumIdCol)
-                    tracks += MusicTrackUi(
-                        id = "device_$audioId",
-                        title = cursor.getString(titleCol).orEmpty().ifBlank { "Sin título" },
-                        artist = cursor.getString(artistCol).orEmpty()
-                            .takeUnless { it.isBlank() || it == "<unknown>" } ?: "Artista desconocido",
-                        album = cursor.getString(albumCol).orEmpty(),
-                        durationMs = cursor.getLong(durationCol),
-                        mediaUri = Uri.withAppendedPath(collection, audioId.toString()),
-                        artworkUri = if (albumId > 0) {
-                            Uri.withAppendedPath(MediaStore.Audio.Albums.EXTERNAL_CONTENT_URI, albumId.toString())
-                                .buildUpon().appendPath("artwork").build()
-                        } else {
-                            null
-                        }
-                    )
+            // getVolumeList es @SystemApi en el jar público; la vía pública
+            // equivalente es getExternalVolumeNames (API 30+).
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                for (volumeName in MediaStore.getExternalVolumeNames(context)) {
+                    runCatching { collections += MediaStore.Audio.Media.getContentUri(volumeName) }
                 }
             }
         } catch (_: Exception) {
-            // Sin permiso (SecurityException) o sin MediaStore: lista vacía y
-            // la UI muestra el botón de permiso.
         }
-        tracks
+        collections += MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
+        runCatching { collections += MediaStore.Audio.Media.INTERNAL_CONTENT_URI }
+
+        val projection = arrayOf(
+            MediaStore.Audio.Media._ID,
+            MediaStore.Audio.Media.TITLE,
+            MediaStore.Audio.Media.ARTIST,
+            MediaStore.Audio.Media.ALBUM,
+            MediaStore.Audio.Media.DURATION,
+            MediaStore.Audio.Media.ALBUM_ID,
+            MediaStore.Audio.Media.DATA
+        )
+        for (collection in collections.distinct()) {
+            try {
+                context.contentResolver.query(
+                    collection,
+                    projection,
+                    "${MediaStore.Audio.Media.MIME_TYPE} LIKE ?",
+                    arrayOf("audio/%"),
+                    "${MediaStore.Audio.Media.TITLE} ASC"
+                )?.use { cursor ->
+                    val idCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media._ID)
+                    val titleCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.TITLE)
+                    val artistCol = cursor.getColumnIndex(MediaStore.Audio.Media.ARTIST)
+                    val albumCol = cursor.getColumnIndex(MediaStore.Audio.Media.ALBUM)
+                    val durationCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DURATION)
+                    val albumIdCol = cursor.getColumnIndex(MediaStore.Audio.Media.ALBUM_ID)
+                    val dataCol = cursor.getColumnIndex(MediaStore.Audio.Media.DATA)
+                    while (cursor.moveToNext()) {
+                        val audioId = cursor.getLong(idCol)
+                        val albumId = if (albumIdCol >= 0) cursor.getLong(albumIdCol) else 0L
+                        val dataPath = if (dataCol >= 0) cursor.getString(dataCol).orEmpty() else ""
+                        upsert(
+                            MusicTrackUi(
+                                id = "device_$audioId",
+                                title = cursor.getString(titleCol).orEmpty()
+                                    .ifBlank { dataPath.substringAfterLast('/').substringBeforeLast('.') }
+                                    .ifBlank { "Sin título" },
+                                artist = cursor.getString(artistCol).orEmpty(),
+                                album = if (albumCol >= 0) cursor.getString(albumCol).orEmpty() else "",
+                                durationMs = cursor.getLong(durationCol),
+                                mediaUri = Uri.withAppendedPath(collection, audioId.toString()),
+                                artworkUri = if (albumId > 0) {
+                                    Uri.withAppendedPath(MediaStore.Audio.Albums.EXTERNAL_CONTENT_URI, albumId.toString())
+                                        .buildUpon().appendPath("artwork").build()
+                                } else {
+                                    null
+                                },
+                                dataPath = dataPath
+                            )
+                        )
+                    }
+                }
+            } catch (_: Exception) {
+                // Volumen sin permiso o sin índice: se sigue con el resto.
+            }
+        }
+
+        // 2) Barrido de carpetas habituales (archivos que MediaStore no indexó como música)
+        val audioExtensions = setOf("mp3", "m4a", "ogg", "oga", "flac", "wav", "aac", "opus")
+        val folderPaths = listOfNotNull(
+            runCatching { Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MUSIC).absolutePath }.getOrNull(),
+            runCatching { Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS).absolutePath }.getOrNull(),
+            runCatching { Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PODCASTS).absolutePath }.getOrNull(),
+            "/storage/emulated/0/Music",
+            "/storage/emulated/0/Download",
+            "/storage/emulated/0/Podcasts",
+            "/storage/emulated/0/Audiobooks",
+            "/storage/emulated/0/Ringtones"
+        ).distinct()
+        for (folderPath in folderPaths) {
+            val dir = java.io.File(folderPath)
+            if (!dir.isDirectory) continue
+            val files = runCatching {
+                dir.walkTopDown()
+                    .maxDepth(3)
+                    .filter { it.isFile && it.extension.lowercase() in audioExtensions }
+                    .toList()
+            }.getOrDefault(emptyList())
+            for (file in files) {
+                if (byPath.containsKey(file.absolutePath)) continue
+                val contentUri = lookupContentUriByPath(context, file.absolutePath)
+                byPath[file.absolutePath] = MusicTrackUi(
+                    id = "file_${file.absolutePath.hashCode()}",
+                    title = file.name.substringBeforeLast("."),
+                    artist = "",
+                    album = "",
+                    durationMs = 0L,
+                    // Reproducir vía content:// (permiso de medios) cuando existe;
+                    // file:// solo si MediaStore no lo conoce.
+                    mediaUri = contentUri ?: Uri.fromFile(file),
+                    dataPath = file.absolutePath
+                )
+            }
+        }
+
+        // 3) Enriquecer autor/portada desde el archivo cuando falten
+        val enriched = byPath.values.map { track ->
+            val needsArtwork = track.artworkUri == null
+            val needsMetadata = !isKnownArtist(track.artist) || track.durationMs <= 0L
+            if (needsArtwork || needsMetadata) enrichFromFile(context, track) else track
+        }
+
+        // 4) Regla de biblioteca + orden alfabético estable
+        enriched
+            .filter { isRealSong(it.durationMs, it.artist) }
+            .sortedBy { it.title.lowercase() }
     }
 
 /**
