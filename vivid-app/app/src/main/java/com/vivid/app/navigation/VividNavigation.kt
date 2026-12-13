@@ -16,6 +16,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.MenuOpen
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
@@ -849,7 +850,7 @@ private fun VividNavigationRail(
                     modifier = Modifier.padding(start = VividSpace.l, top = VividSpace.xs)
                 ) {
                     Icon(
-                        imageVector = if (expanded) Icons.Filled.MenuOpen else Icons.Filled.Menu,
+                        imageVector = if (expanded) Icons.AutoMirrored.Filled.MenuOpen else Icons.Filled.Menu,
                         contentDescription = androidx.compose.ui.res.stringResource(
                             if (expanded) com.vivid.app.R.string.nav_collapse_menu
                             else com.vivid.app.R.string.nav_expand_menu

@@ -8,6 +8,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.*
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -145,7 +146,7 @@ internal fun ContentShareSheet(
                 HorizontalDivider()
                 Text(stringResource(R.string.share_apps), style = MaterialTheme.typography.titleMedium)
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    item { ShareAction(Icons.Default.Chat, "WhatsApp") { share(true) } }
+                    item { ShareAction(Icons.AutoMirrored.Filled.Chat, "WhatsApp") { share(true) } }
                     item { ShareAction(Icons.Default.ContentCopy, stringResource(R.string.reel_share_copy)) {
                         clipboard.setText(AnnotatedString(link)); notice = context.getString(R.string.reel_share_copied)
                     } }
@@ -177,7 +178,7 @@ internal fun ContentShareSheet(
                 Button(onClick = { viewModel.sendSelection(link, selected, text, noteValue) }, enabled = canSend && !loading && !failed,
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp).heightIn(min = 56.dp),
                     shape = VividExpressiveShapes.SearchBar) {
-                    Icon(Icons.Default.Send, null); Spacer(Modifier.width(10.dp))
+                    Icon(Icons.AutoMirrored.Filled.Send, null); Spacer(Modifier.width(10.dp))
                     Text(if (selectedPeople.isEmpty()) stringResource(R.string.share_choose_people)
                         else stringResource(R.string.share_send_count, selectedPeople.count { statuses[it.chatId] != ReelShareStatus.SENT && statuses[it.chatId] != ReelShareStatus.SENDING }))
                 }

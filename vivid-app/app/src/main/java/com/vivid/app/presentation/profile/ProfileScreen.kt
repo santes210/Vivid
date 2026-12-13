@@ -20,6 +20,7 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.*
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -415,7 +416,7 @@ fun ProfileScreen(
                 navigationIcon = {
                     if (!isOwnProfile) {
                         IconButton(onClick = onLogout) {
-                            Icon(Icons.Default.ArrowBack, contentDescription = "Atrás")
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Atrás")
                         }
                     }
                 },
@@ -447,7 +448,7 @@ fun ProfileScreen(
                                         auth.signOut(); onLogout()
                                     },
                                     leadingIcon = {
-                                        Icon(Icons.Default.ExitToApp, null, tint = MaterialTheme.colorScheme.error)
+                                        Icon(Icons.AutoMirrored.Filled.ExitToApp, null, tint = MaterialTheme.colorScheme.error)
                                     }
                                 )
                             }
@@ -499,7 +500,7 @@ fun ProfileScreen(
                         }
                     }
                 },
-                colors = TopAppBarDefaults.largeTopAppBarColors(
+                colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = MaterialTheme.colorScheme.surface,
                     scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh
                 ),

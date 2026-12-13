@@ -3,6 +3,7 @@ package com.vivid.app.presentation.settings
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.HelpOutline
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -106,7 +107,7 @@ fun SettingsHubScreen(
                     VividSettingsItem(
                         title = "Ayuda",
                         subtitle = "Soporte y contacto",
-                        icon = Icons.Outlined.HelpOutline,
+                        icon = Icons.AutoMirrored.Outlined.HelpOutline,
                         onClick = onNavigateAyuda,
                         showDivider = true
                     )

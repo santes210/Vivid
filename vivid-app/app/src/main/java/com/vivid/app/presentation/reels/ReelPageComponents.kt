@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.*
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -425,7 +426,7 @@ internal fun ReelPage(
                     }
                 )
                 ReelActionButton(
-                    icon = if (isMuted) Icons.Default.VolumeOff else Icons.Default.MusicNote,
+                    icon = if (isMuted) Icons.AutoMirrored.Filled.VolumeOff else Icons.Default.MusicNote,
                     contentDescription = if (isMuted) "Activar audio" else "Silenciar",
                     tint = Color.White,
                     onClick = { isMuted = !isMuted }
@@ -729,7 +730,7 @@ internal fun ReelCommentsSheet(
                             polygons = VividMaterialShapes.LoadingSequence
                         )
                     } else {
-                        Icon(Icons.Default.Send, contentDescription = "Enviar")
+                        Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "Enviar")
                     }
                 }
             }

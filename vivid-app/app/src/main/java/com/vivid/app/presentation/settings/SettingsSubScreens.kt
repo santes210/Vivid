@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.*
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
@@ -222,7 +223,7 @@ fun CuentaSettingsScreen(
                     ListItem(
                         headlineContent = { Text(stringResource(com.vivid.app.R.string.action_logout), color = MaterialTheme.colorScheme.onErrorContainer, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)) },
                         supportingContent = { Text("@$username", color = MaterialTheme.colorScheme.onErrorContainer.copy(alpha = 0.8f), style = MaterialTheme.typography.bodySmall) },
-                        leadingContent = { Icon(Icons.Default.ExitToApp, null, tint = MaterialTheme.colorScheme.onErrorContainer, modifier = Modifier.size(28.dp)) },
+                        leadingContent = { Icon(Icons.AutoMirrored.Filled.ExitToApp, null, tint = MaterialTheme.colorScheme.onErrorContainer, modifier = Modifier.size(28.dp)) },
                         modifier = Modifier.clickable {
                             com.vivid.app.util.PushNotificationHelper.unregisterToken()
                             // Credential Manager cachea la cuenta usada: sin
@@ -352,7 +353,7 @@ fun PrivacidadSettingsScreen(
                     VividSettingsItem(
                         title = "Cuentas silenciadas",
                         subtitle = "Gestiona qué no quieres ver",
-                        icon = Icons.Outlined.VolumeOff,
+                        icon = Icons.AutoMirrored.Outlined.VolumeOff,
                         onClick = { infoDialog = "Silenciadas" to "No tienes cuentas silenciadas. Puedes silenciar desde el perfil de un usuario." }
                     )
                 }
@@ -831,7 +832,7 @@ fun NotificacionesSettingsScreen(onBack: () -> Unit, onShowSnackbar: suspend (St
                 VividSettingsGroup(title = "Push internas") {
                     VividSettingsSwitchItem(title = "Me gusta y comentarios", subtitle = if (likes) "Activadas" else "Silenciadas", icon = Icons.Outlined.ThumbUp, checked = likes, onCheckedChange = { SettingsManager.setNotifyLikesComments(context, it); upd("notifyLikesComments", it) }, showDivider = true)
                     VividSettingsSwitchItem(title = "Nuevos seguidores", subtitle = if (followers) "Activadas" else "Silenciadas", icon = Icons.Outlined.PersonAdd, checked = followers, onCheckedChange = { SettingsManager.setNotifyFollowers(context, it); upd("notifyNewFollowers", it) }, showDivider = true)
-                    VividSettingsSwitchItem(title = "Mensajes directos", subtitle = if (dm) "Activadas" else "Silenciadas", icon = Icons.Outlined.Message, checked = dm, onCheckedChange = { SettingsManager.setNotifyDm(context, it); upd("notifyDirectMessages", it) }, showDivider = true)
+                    VividSettingsSwitchItem(title = "Mensajes directos", subtitle = if (dm) "Activadas" else "Silenciadas", icon = Icons.AutoMirrored.Outlined.Message, checked = dm, onCheckedChange = { SettingsManager.setNotifyDm(context, it); upd("notifyDirectMessages", it) }, showDivider = true)
                     VividSettingsSwitchItem(title = "Recordatorios de stories", subtitle = if (stories) "Activadas" else "Silenciadas", icon = Icons.Outlined.AvTimer, checked = stories, onCheckedChange = { SettingsManager.setNotifyStoryReminders(context, it); upd("notifyStoryReminders", it) })
                 }
             }
@@ -1043,7 +1044,7 @@ fun AyudaSettingsScreen(onBack: () -> Unit, onShowSnackbar: suspend (String)->Un
         ) {
             item {
                 VividSettingsGroup {
-                    VividSettingsItem(title = "Centro de ayuda y soporte", subtitle = "Contactar al desarrollador", icon = Icons.Outlined.HelpOutline, onClick = { showHelp = true }, showDivider = true)
+                    VividSettingsItem(title = "Centro de ayuda y soporte", subtitle = "Contactar al desarrollador", icon = Icons.AutoMirrored.Outlined.HelpOutline, onClick = { showHelp = true }, showDivider = true)
                     VividSettingsItem(title = "Reportar un problema", subtitle = "Envía detalles por correo", icon = Icons.Default.BugReport, onClick = { showHelp = true }, showDivider = true)
                     VividSettingsItem(title = "Abrir repositorio", subtitle = "Ver Vivid en GitHub", icon = Icons.Outlined.OpenInBrowser, onClick = {
                         val ok = openUrl(context, "https://github.com/santes210/Vivid")

@@ -7,6 +7,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.*
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
@@ -165,10 +166,10 @@ fun SettingsScreen(
                 },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        Icon(Icons.Default.ArrowBack, contentDescription = "Atrás")
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Atrás")
                     }
                 },
-                colors = TopAppBarDefaults.largeTopAppBarColors(
+                colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = MaterialTheme.colorScheme.surface,
                     scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainer
                 )
@@ -540,7 +541,7 @@ fun SettingsScreen(
                     SettingsListItem(
                         title = "Mensajes Directos (DM)",
                         subtitle = if (notifyDirectMessages) "Alertas activas" else "Silenciados",
-                        icon = Icons.Outlined.Message,
+                        icon = Icons.AutoMirrored.Outlined.Message,
                         trailingContent = {
                             Switch(
                                 checked = notifyDirectMessages,
@@ -599,7 +600,7 @@ fun SettingsScreen(
                     SettingsListItem(
                         title = "Cuentas silenciadas",
                         subtitle = "Gestiona qué publicaciones no quieres ver",
-                        icon = Icons.Outlined.VolumeOff,
+                        icon = Icons.AutoMirrored.Outlined.VolumeOff,
                         onClick = {
                             infoDialog = SettingsInfoDialog(
                                 title = "Cuentas silenciadas",
@@ -765,7 +766,7 @@ fun SettingsScreen(
                     SettingsListItem(
                         title = "Centro de Ayuda y Soporte",
                         subtitle = "Contacta al desarrollador de Vivid",
-                        icon = Icons.Outlined.HelpOutline,
+                        icon = Icons.AutoMirrored.Outlined.HelpOutline,
                         onClick = { showHelpDialog = true }
                     )
                 }
@@ -858,7 +859,7 @@ fun SettingsScreen(
                         },
                         leadingContent = {
                             Icon(
-                                Icons.Default.ExitToApp,
+                                Icons.AutoMirrored.Filled.ExitToApp,
                                 contentDescription = null,
                                 tint = MaterialTheme.colorScheme.onErrorContainer,
                                 modifier = Modifier.size(28.dp)
@@ -956,7 +957,7 @@ fun SettingsListItem(
     subtitle: String? = null,
     icon: ImageVector,
     trailingContent: @Composable (() -> Unit)? = {
-        Icon(Icons.Default.KeyboardArrowRight, contentDescription = null, tint = MaterialTheme.colorScheme.outline)
+        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = MaterialTheme.colorScheme.outline)
     },
     onClick: () -> Unit
 ) {

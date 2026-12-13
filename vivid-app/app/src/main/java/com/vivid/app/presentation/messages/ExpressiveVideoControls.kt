@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.*
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -66,7 +67,7 @@ internal fun ExpressiveVideoControls(
             }
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 item { AssistChip(onClick = onShare, label = { Text(stringResource(R.string.content_share_title)) }, leadingIcon = { Icon(Icons.Default.Share, null) }) }
-                item { FilterChip(selected = muted, onClick = onMuted, label = { Text(stringResource(R.string.reel_tools_mute)) }, leadingIcon = { Icon(if (muted) Icons.Default.VolumeOff else Icons.Default.VolumeUp, null) }) }
+                item { FilterChip(selected = muted, onClick = onMuted, label = { Text(stringResource(R.string.reel_tools_mute)) }, leadingIcon = { Icon(if (muted) Icons.AutoMirrored.Filled.VolumeOff else Icons.AutoMirrored.Filled.VolumeUp, null) }) }
                 item { FilterChip(selected = fill, onClick = onFill, label = { Text(stringResource(if (fill) R.string.viewer_fit else R.string.viewer_fill)) }, leadingIcon = { Icon(Icons.Default.AspectRatio, null) }) }
                 item { FilterChip(selected = repeat, onClick = onRepeat, label = { Text(stringResource(R.string.reel_tools_repeat)) }) }
                 items(listOf(0.5f, 1f, 1.5f, 2f)) { value ->
