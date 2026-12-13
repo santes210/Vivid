@@ -176,6 +176,7 @@ fun MessageBubble(
     onDoubleTap: () -> Unit = {},
     onImageClick: (String) -> Unit = {},
     onResignImage: (Message) -> Unit = {},
+    onViewOnceTap: (Message) -> Unit = {},
     onResignVoice: (Message) -> Unit = {},
     onOpenReel: (String) -> Unit = {},
     onOpenPost: (String) -> Unit = {},
@@ -236,7 +237,7 @@ fun MessageBubble(
                             Spacer(Modifier.height(6.dp))
                         }
                         when (message.type) {
-                            "image" -> ImageMessageContent(message = message, isMine = isMine, onImageClick = onImageClick, onResignImage = onResignImage, onLongPress = onLongPress, onDoubleTap = onDoubleTap)
+                            "image" -> ImageMessageContent(message = message, isMine = isMine, onImageClick = onImageClick, onResignImage = onResignImage, onViewOnceTap = onViewOnceTap, onLongPress = onLongPress, onDoubleTap = onDoubleTap)
                             "voice" -> VoiceMessageContent(message = message, isMine = isMine, onResignVoice = onResignVoice, playbackAllowed = !pauseMedia)
                             "sticker" -> Column {
                                 val stickerCd = stringResource(R.string.chat_sticker_cd)
@@ -302,9 +303,40 @@ fun MessageBubble(
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-internal fun ImageMessageContent(message: Message, isMine: Boolean, onImageClick: (String) -> Unit, onResignImage: (Message) -> Unit, onLongPress: () -> Unit = {}, onDoubleTap: () -> Unit = {}) {
+internal fun ImageMessageContent(message: Message, isMine: Boolean, onImageClick: (String) -> Unit, onResignImage: (Message) -> Unit, onViewOnceTap: (Message) -> Unit = {}, onLongPress: () -> Unit = {}, onDoubleTap: () -> Unit = {}) {
     var resignAttempted by remember(message.id) { mutableStateOf(false) }
     Column {
+        if (message.viewOnce && !isMine) {
+            // Placeholder de un solo uso: tocar abre el visor y, al cerrarlo,
+            // el mensaje se consume (ver ChatScreen.closeImageViewer).
+            Box(
+                modifier = Modifier
+                    .size(200.dp)
+                    .clip(VividExpressiveShapes.Media)
+                    .background(MaterialTheme.colorScheme.surfaceContainer)
+                    .clickable { onViewOnceTap(message) },
+                contentAlignment = Alignment.Center
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Icon(
+                        Icons.Filled.VisibilityOff,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(36.dp)
+                    )
+                    Spacer(Modifier.height(VividSpace.xs))
+                    Text("Foto de un solo uso", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold))
+                    Text(
+                        "Toca para verla una vez",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+            Spacer(Modifier.height(3.dp))
+            MessageMetaRow(message = message, isMine = isMine)
+            return@Column
+        }
         Box(modifier = Modifier.defaultMinSize(minWidth = 160.dp, minHeight = 160.dp).sizeIn(maxWidth = 240.dp, maxHeight = 320.dp).clip(VividExpressiveShapes.Media).combinedClickable(onClick = { onImageClick(message.imageUrl) }, onLongClick = { onLongPress() }, onDoubleClick = { onDoubleTap() })) {
             // Placeholder mientras baja la imagen: la burbuja ya tiene su
             // tamaño desde el primer frame (antes: burbuja vacía que "estallaba").

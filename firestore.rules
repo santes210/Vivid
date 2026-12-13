@@ -573,8 +573,10 @@ service cloud.firestore {
       )
     );
 
+    // El receptor solo puede borrar mensajes de un solo uso (ya vistos).
     allow delete: if inExistingChat()
-      && resource.data.senderId == request.auth.uid;
+      && (resource.data.senderId == request.auth.uid
+        || resource.data.get('viewOnce', false) == true);
 
     // Votos de las encuestas de chat: un voto por participante ({choice, createdAt}).
     match /pollVotes/{voterId} {

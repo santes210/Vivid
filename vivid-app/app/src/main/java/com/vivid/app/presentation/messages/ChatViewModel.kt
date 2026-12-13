@@ -44,7 +44,8 @@ data class ImageUpload(
     val uploadedUrl: String = "",
     val replyToId: String = "",
     val replyPreview: String = "",
-    val replySenderName: String = ""
+    val replySenderName: String = "",
+    val viewOnce: Boolean = false
 ) {
     enum class Phase {
         COMPRESSING,
@@ -69,7 +70,7 @@ data class VoiceUpload(
 
 /** Resumen visible de un mensaje citado (para la cita y el adjunto del composer). */
 internal fun replyPreviewOf(message: Message): String = when (message.type) {
-    "image" -> "📷 Imagen"
+    "image" -> if (message.viewOnce) "📷 Foto de un solo uso" else "📷 Imagen"
     "voice" -> "🎤 Nota de voz"
     "poll" -> "📊 " + message.pollQuestion.ifBlank { message.text }
     "sticker" -> message.text
@@ -529,7 +530,8 @@ class ChatViewModel @Inject constructor(
         chatId: String,
         receiverId: String,
         uri: Uri,
-        replyTo: Message? = null
+        replyTo: Message? = null,
+        viewOnce: Boolean = false
     ) {
         if (
             (receiverId.isBlank() && !chatId.startsWith("group_")) ||
@@ -544,7 +546,8 @@ class ChatViewModel @Inject constructor(
             uri = uri,
             replyToId = replyTo?.id.orEmpty(),
             replyPreview = replyTo?.let { replyPreviewOf(it) }.orEmpty(),
-            replySenderName = replyTo?.senderName.orEmpty()
+            replySenderName = replyTo?.senderName.orEmpty(),
+            viewOnce = viewOnce
         )
 
         _imageUploads.value = _imageUploads.value + upload
@@ -595,10 +598,10 @@ class ChatViewModel @Inject constructor(
                 if (upload.uploadedUrl.isNotBlank()) {
                     if (chatId.startsWith("group_")) {
                         chatRepository.sendGroupImageMessage(chatId, upload.uploadedUrl,
-                            "chat_images/$chatId/${upload.localId}.jpg", messageId = upload.localId, replyToId = upload.replyToId, replyPreview = upload.replyPreview, replySenderName = upload.replySenderName)
+                            "chat_images/$chatId/${upload.localId}.jpg", messageId = upload.localId, replyToId = upload.replyToId, replyPreview = upload.replyPreview, replySenderName = upload.replySenderName, viewOnce = upload.viewOnce)
                     } else {
                         chatRepository.sendImageMessage(chatId, receiverId, upload.uploadedUrl,
-                            "chat_images/$chatId/${upload.localId}.jpg", messageId = upload.localId, replyToId = upload.replyToId, replyPreview = upload.replyPreview, replySenderName = upload.replySenderName)
+                            "chat_images/$chatId/${upload.localId}.jpg", messageId = upload.localId, replyToId = upload.replyToId, replyPreview = upload.replyPreview, replySenderName = upload.replySenderName, viewOnce = upload.viewOnce)
                     }
                     updateUpload(upload.localId) { it.copy(phase = ImageUpload.Phase.DONE, progress = 100) }
                     delay(1500)
@@ -655,7 +658,7 @@ class ChatViewModel @Inject constructor(
 
                 if (chatId.startsWith("group_")) {
                     chatRepository.sendGroupImageMessage(
-                        chatId, imageUrl, key, messageId = upload.localId, replyToId = upload.replyToId, replyPreview = upload.replyPreview, replySenderName = upload.replySenderName
+                        chatId, imageUrl, key, messageId = upload.localId, replyToId = upload.replyToId, replyPreview = upload.replyPreview, replySenderName = upload.replySenderName, viewOnce = upload.viewOnce
                     )
                 } else {
                     chatRepository.sendImageMessage(
@@ -663,7 +666,7 @@ class ChatViewModel @Inject constructor(
                         receiverId,
                         imageUrl,
                         key,
-                        messageId = upload.localId, replyToId = upload.replyToId, replyPreview = upload.replyPreview, replySenderName = upload.replySenderName
+                        messageId = upload.localId, replyToId = upload.replyToId, replyPreview = upload.replyPreview, replySenderName = upload.replySenderName, viewOnce = upload.viewOnce
                     )
                 }
 
@@ -1219,6 +1222,14 @@ class ChatViewModel @Inject constructor(
                 require(url.isNotBlank()) { "El servidor no devolvió el sticker" }
                 chatRepository.sendStickerMessage(chatId, receiverId, emoji = "", imageUrl = url, imageKey = key)
             }.onFailure { showError(it.message ?: "No se pudo enviar el sticker") }
+        }
+    }
+
+    /** Consume una foto de un solo uso ya vista (borra doc + medio + caché). */
+    fun consumeViewOnce(chatId: String, message: Message) {
+        if (!message.viewOnce) return
+        viewModelScope.launch {
+            runCatching { chatRepository.consumeViewOnceMessage(chatId, message) }
         }
     }
 

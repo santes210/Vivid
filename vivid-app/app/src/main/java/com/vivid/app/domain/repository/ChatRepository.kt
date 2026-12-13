@@ -377,7 +377,8 @@ class ChatRepository @Inject constructor(
         messageId: String = java.util.UUID.randomUUID().toString(),
         replyToId: String = "",
         replyPreview: String = "",
-        replySenderName: String = ""
+        replySenderName: String = "",
+        viewOnce: Boolean = false
     ) {
         val senderId = currentUserId
 
@@ -395,7 +396,8 @@ class ChatRepository @Inject constructor(
             timestamp = now,
             type = "image",
             imageUrl = imageUrl,
-            imageKey = imageKey
+            imageKey = imageKey,
+            viewOnce = viewOnce
         )
 
         val messageData = mutableMapOf<String, Any>(
@@ -409,6 +411,7 @@ class ChatRepository @Inject constructor(
             "imageUrl" to imageUrl,
             "imageKey" to imageKey
         )
+        if (viewOnce) messageData["viewOnce"] = true
 
         messageData.putReply(replyToId, replyPreview, replySenderName)
         val created = persistOutgoingMessage(
@@ -668,7 +671,8 @@ class ChatRepository @Inject constructor(
         messageId: String = java.util.UUID.randomUUID().toString(),
         replyToId: String = "",
         replyPreview: String = "",
-        replySenderName: String = ""
+        replySenderName: String = "",
+        viewOnce: Boolean = false
     ) {
         val senderId = currentUserId
         require(senderId.isNotBlank() && imageUrl.isNotBlank() && imageKey.isNotBlank()) { "Sesión o imagen no válida" }
@@ -686,6 +690,7 @@ class ChatRepository @Inject constructor(
             "imageUrl" to imageUrl,
             "imageKey" to imageKey
         )
+        if (viewOnce) messageData["viewOnce"] = true
         if ((ttlSec ?: 0L) > 0) messageData["expiresAt"] = now + ttlSec!! * 1000L
         if (senderName.isNotBlank()) messageData["senderName"] = senderName
         messageData.putReply(replyToId, replyPreview, replySenderName)
@@ -706,6 +711,7 @@ class ChatRepository @Inject constructor(
                         id = messageId, chatId = chatId, senderId = senderId,
                         text = "", timestamp = now, type = "image",
                         imageUrl = imageUrl, imageKey = imageKey,
+                        viewOnce = viewOnce,
                         expiresAt = if ((ttlSec ?: 0L) > 0) now + ttlSec!! * 1000L else 0L,
                         senderName = senderName
                     )
@@ -1079,6 +1085,24 @@ class ChatRepository @Inject constructor(
      *
      * No elimina el archivo original de Fotos/Galería.
      */
+    /**
+     * Consume un mensaje de un solo uso ya visto: borra medio (B2), documento
+     * y caché local. Las reglas solo permiten este borrado al receptor si
+     * viewOnce=true (o siempre al emisor).
+     */
+    suspend fun consumeViewOnceMessage(chatId: String, message: Message) {
+        if (!message.viewOnce || chatId.isBlank() || message.id.isBlank()) return
+        message.mediaStorageKeys().forEach { key ->
+            runCatching { storage.deleteFile(key) }
+        }
+        runCatching {
+            firestore.collection("chats").document(chatId)
+                .collection("messages").document(message.id)
+                .delete().await()
+        }
+        runCatching { messageDao.deleteMessage(message.id) }
+    }
+
     suspend fun deleteMessage(chatId: String, message: Message) {
         val actorUid = currentUserId
 

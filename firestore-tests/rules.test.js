@@ -850,3 +850,22 @@ describe("chats: gestión de grupos (reglas)", () => {
     await assertFails(group(carol).update({ groupName: "Hackeado", participants: ["alice", "dave"] }));
   });
 });
+
+describe("chats: mensajes de un solo uso", () => {
+  test("el receptor borra un viewOnce pero no un mensaje normal", async () => {
+    await seedUser("alice");
+    await seedUser("bob");
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await ctx.firestore().doc("chats/ab").set({ participants: ["alice", "bob"] });
+      await ctx.firestore().doc("chats/ab/messages/v1").set({
+        senderId: "alice", receiverId: "bob", type: "image", text: "", viewOnce: true
+      });
+      await ctx.firestore().doc("chats/ab/messages/n1").set({
+        senderId: "alice", receiverId: "bob", type: "text", text: "normal"
+      });
+    });
+    const bob = env.authenticatedContext("bob").firestore();
+    await assertSucceeds(bob.doc("chats/ab/messages/v1").delete());
+    await assertFails(bob.doc("chats/ab/messages/n1").delete());
+  });
+});

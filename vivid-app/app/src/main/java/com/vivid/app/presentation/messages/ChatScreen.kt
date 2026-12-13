@@ -190,6 +190,12 @@ fun ChatScreen(
     val imageUploads: List<ImageUpload> = viewModel.imageUploads.collectAsState(initial = emptyList()).value
     val voiceUploads: List<VoiceUpload> = viewModel.voiceUploads.collectAsState(initial = emptyList()).value
     var viewerImageUrl by remember { mutableStateOf<String?>(null) }
+    var pendingConsumeViewOnce by remember { mutableStateOf<Message?>(null) }
+    val closeImageViewer = {
+        viewerImageUrl = null
+        pendingConsumeViewOnce?.let { viewModel.consumeViewOnce(chatId, it) }
+        pendingConsumeViewOnce = null
+    }
     var viewerReelId by remember(chatId) { mutableStateOf<String?>(null) }
     var viewerCollection by remember(chatId) { mutableStateOf("reels") }
 
@@ -217,6 +223,15 @@ fun ChatScreen(
                     android.widget.Toast.LENGTH_SHORT
                 ).show()
             }
+        }
+    }
+
+    val viewOnceImagePicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri: Uri? ->
+        if (uri != null) {
+            viewModel.sendImage(chatId, receiverId, uri, replyTarget, viewOnce = true)
+            replyTarget = null
         }
     }
 
@@ -657,6 +672,10 @@ fun ChatScreen(
                                                 },
                                                 onDoubleTap = { viewModel.reactToMessage(chatId, message.id, "❤️") },
                                                 onImageClick = { url -> viewerImageUrl = url },
+                                                onViewOnceTap = { msg ->
+                                                    pendingConsumeViewOnce = msg
+                                                    viewerImageUrl = msg.imageUrl
+                                                },
                                                 onOpenReel = { id ->
                                                     if (isRecording) {
                                                         android.widget.Toast.makeText(context,
@@ -1059,6 +1078,16 @@ fun ChatScreen(
                     modifier = Modifier.clip(VividExpressiveShapes.SmallCard).clickable {
                         showAttachMenu = false
                         imagePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                    },
+                    colors = ListItemDefaults.colors(containerColor = Color.Transparent)
+                )
+                ListItem(
+                    headlineContent = { Text("Foto de un solo uso") },
+                    supportingContent = { Text("Se borra tras verse una vez") },
+                    leadingContent = { Icon(Icons.Filled.VisibilityOff, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
+                    modifier = Modifier.clip(VividExpressiveShapes.SmallCard).clickable {
+                        showAttachMenu = false
+                        viewOnceImagePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
                     },
                     colors = ListItemDefaults.colors(containerColor = Color.Transparent)
                 )
@@ -1682,8 +1711,8 @@ fun ChatScreen(
     }
 
     viewerImageUrl?.let { url ->
-        Dialog(onDismissRequest = { viewerImageUrl = null }, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
-            Box(modifier = Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.96f)).clickable { viewerImageUrl = null }, contentAlignment = Alignment.Center) {
+        Dialog(onDismissRequest = { closeImageViewer() }, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+            Box(modifier = Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.96f)).clickable { closeImageViewer() }, contentAlignment = Alignment.Center) {
                 var scale by remember { mutableStateOf(1f) }
                 var offset by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
                 Box(modifier = Modifier.fillMaxSize().pointerInput(Unit) { detectTransformGestures { _, pan, zoom, _ -> scale = (scale * zoom).coerceIn(1f, 4f); offset = if (scale == 1f) androidx.compose.ui.geometry.Offset.Zero else offset + pan } }, contentAlignment = Alignment.Center) {
@@ -1695,7 +1724,7 @@ fun ChatScreen(
                     Row(modifier = Modifier.padding(horizontal = VividSpace.m, vertical = VividSpace.xs), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(VividSpace.m)) {
                         Text(text = "Visor de Imagen", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold), color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Spacer(Modifier.weight(1f))
-                        IconButton(onClick = { viewerImageUrl = null }, modifier = Modifier.size(48.dp)) { Icon(Icons.Filled.Close, contentDescription = "Cerrar", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp)) }
+                        IconButton(onClick = { closeImageViewer() }, modifier = Modifier.size(48.dp)) { Icon(Icons.Filled.Close, contentDescription = "Cerrar", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp)) }
                     }
                 }
             }
