@@ -258,7 +258,11 @@ internal fun ReelPage(
                 contentDescription = null,
                 modifier = Modifier.fillMaxSize(),
                 placeholderColor = Color.Black,
-                errorColor = Color.Black
+                errorColor = Color.Black,
+                // Poster cacheado por su clave estable: si ya se descargó,
+                // se pinta al instante aunque la firma haya caducado.
+                cacheKey = reel.thumbnailStorageKey.ifBlank { reel.storageKey }
+                    .ifBlank { "reel-thumb/${reel.id}" }
             )
         }
 

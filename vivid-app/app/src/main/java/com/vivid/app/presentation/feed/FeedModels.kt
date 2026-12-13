@@ -14,6 +14,9 @@ data class PostData(
     val imageUrl: String = "", val imageBase64: String = "",
     val storageKey: String = "",
     val videoUrl: String = "", val thumbnailUrl: String = "",
+    // Clave B2 de la miniatura (vídeo): permite re-firmar el poster y usarla
+    // como clave estable de caché de Coil. "" en posts legacy/foto.
+    val thumbnailStorageKey: String = "",
     val isVideo: Boolean = false, val caption: String,
     val likesCount: Int = 0, val commentsCount: Int = 0,
     val timestamp: Long, val isLiked: Boolean = false,

@@ -17,6 +17,9 @@ data class Reel(
     val commentsCount: Int = 0,
     val userAvatar: String = "",
     val storageKey: String = "",
+    // Clave B2 del poster (thumbnailStorageKey en Firestore): re-firma del
+    // poster y clave estable de caché. "" en reels legacy sin miniatura B2.
+    val thumbnailStorageKey: String = "",
     val timestamp: Long = 0L,
     val isPrivate: Boolean = false,
     /**

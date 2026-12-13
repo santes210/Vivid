@@ -38,6 +38,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import coil3.compose.AsyncImage
 import com.vivid.app.theme.LocalVividAccents
+import com.vivid.app.ui.components.VividAsyncImage
 import com.vivid.app.ui.components.VividVerifiedBadge
 import com.vivid.app.ui.components.pressMorphShape
 import com.vivid.app.ui.haptics.rememberVividHaptics
@@ -555,15 +556,19 @@ internal fun ProfilePostThumbnail(post: ProfilePost, onClick: () -> Unit,
         var imageFailed by remember(previewUrl) { mutableStateOf(false) }
         when {
             bitmap != null -> Image(bitmap = bitmap!!.asImageBitmap(), contentDescription = post.altText.ifBlank { post.caption }.ifBlank { post.username }, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-            previewUrl.isNotBlank() && !imageFailed -> AsyncImage(
+            previewUrl.isNotBlank() && !imageFailed -> VividAsyncImage(
                 model = previewUrl,
                 contentDescription = post.altText.ifBlank { post.caption }.ifBlank { post.username },
                 modifier = Modifier.fillMaxSize(),
                 contentScale = ContentScale.Crop,
                 // Mismo color que el fondo del Box: la celda no parpadea.
-                placeholder = ColorPainter(MaterialTheme.colorScheme.surfaceContainerLow),
-                error = ColorPainter(MaterialTheme.colorScheme.surfaceContainerLow),
-                onError = { imageFailed = true }
+                placeholderColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                errorColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                onError = { imageFailed = true },
+                // Caché estable por storageKey: la miniatura ya descargada
+                // se sirve de disco aunque la firma haya caducado.
+                cacheKey = post.thumbnailStorageKey.ifBlank { post.storageKey }
+                    .ifBlank { "profile/${post.collection}/${post.id}" }
             )
             else -> Icon(Icons.Default.Image, null, tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.3f))
         }

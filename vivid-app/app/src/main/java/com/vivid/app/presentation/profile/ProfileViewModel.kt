@@ -190,4 +190,17 @@ class ProfileViewModel @Inject constructor(
     } catch (e: Exception) {
         null
     }
+
+    /**
+     * Firma en lote las claves de una tanda del perfil (posts + posters de
+     * reels): una petición al Worker en vez de una por miniatura. Devuelve
+     * vacío ante cualquier fallo para conservar las URLs guardadas.
+     */
+    suspend fun signUrls(keys: Collection<String>): Map<String, String> = try {
+        storage.signDownloadUrls(keys)
+    } catch (e: kotlinx.coroutines.CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        emptyMap()
+    }
 }

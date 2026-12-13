@@ -564,6 +564,11 @@ internal fun ExplorePostCard(
     )
     val postCd = stringResource(R.string.cd_post_by, post.username)
     val imageModel = post.imageUrl.ifBlank { post.thumbnailUrl }
+    // Clave estable de caché: la URL firmada rota cada 7 días, el
+    // storageKey no. Con esto Coil sirve el bitmap ya descargado aunque
+    // la URL haya cambiado o caducado (sin depender de la red).
+    val previewCacheKey = post.thumbnailStorageKey.ifBlank { post.storageKey }
+        .ifBlank { "post-preview/${post.id}" }
     Card(
         modifier = modifier
             .aspectRatio(aspect)
@@ -577,7 +582,8 @@ internal fun ExplorePostCard(
                     model = imageModel,
                     contentDescription = postCd,
                     modifier = Modifier.fillMaxSize(),
-                    sharedKey = VividSharedKeys.postImage(post.id)
+                    sharedKey = VividSharedKeys.postImage(post.id),
+                    cacheKey = previewCacheKey
                 )
             } else {
                 Box(

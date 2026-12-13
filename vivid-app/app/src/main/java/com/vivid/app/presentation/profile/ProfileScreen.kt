@@ -214,6 +214,7 @@ fun ProfileScreen(
                             visibility = doc.getString("visibility") ?: "public",
                             videoUrl = doc.getString("videoUrl").orEmpty(),
                             thumbnailUrl = doc.getString("thumbnailUrl").orEmpty(),
+                            thumbnailStorageKey = doc.getString("thumbnailStorageKey").orEmpty(),
                             isVideo = doc.getBoolean("isVideo") == true,
                             imageUrl = doc.getString("imageUrl").orEmpty(),
                             imageBase64 = doc.getString("imageBase64").orEmpty(),
@@ -225,16 +226,20 @@ fun ProfileScreen(
                     }.sortedByDescending { it.timestamp }
                     postsLoaded = true
 
-                    snapshot?.documents.orEmpty().forEach { doc ->
-                        val key = doc.getString("storageKey").orEmpty()
-                        if (key.isNotBlank() && doc.getBoolean("isVideo") != true) {
-                            mediaJobs += scope.launch {
-                                viewModel.refreshSignedUrl(key)?.let { freshUrl ->
-                                    if (!active) return@launch
-                                    photoPosts = photoPosts.map {
-                                        if (it.id == doc.id && it.imageUrl != freshUrl) it.copy(imageUrl = freshUrl) else it
-                                    }
-                                }
+                    // Re-firma EN LOTE las fotos (antes una petición por
+                    // miniatura): las URLs de Firestore caducan a los 7
+                    // días y sin esto el grid se quedaba sin previews.
+                    // Los vídeos no: su poster va en la tanda de reels.
+                    val photoKeys = snapshot?.documents.orEmpty()
+                        .filter { it.getBoolean("isVideo") != true }
+                        .mapNotNull { it.getString("storageKey")?.takeIf { k -> k.isNotBlank() } }
+                        .distinct()
+                    if (photoKeys.isNotEmpty()) {
+                        mediaJobs += scope.launch {
+                            val fresh = viewModel.signUrls(photoKeys)
+                            if (!active || fresh.isEmpty()) return@launch
+                            photoPosts = photoPosts.map { post ->
+                                fresh[post.storageKey]?.let { post.copy(imageUrl = it) } ?: post
                             }
                         }
                     }
@@ -260,6 +265,7 @@ fun ProfileScreen(
                             altText = doc.getString("altText").orEmpty(),
                             collection = "reels",
                             storageKey = doc.getString("storageKey").orEmpty(),
+                            thumbnailStorageKey = doc.getString("thumbnailStorageKey").orEmpty(),
                             imageUrl = doc.getString("thumbnailUrl").orEmpty(),
                             videoUrl = videoUrl,
                             thumbnailUrl = doc.getString("thumbnailUrl").orEmpty(),
@@ -270,13 +276,18 @@ fun ProfileScreen(
                         )
                     }.sortedByDescending { it.timestamp }
                     reelsLoaded = true
-                    snapshot?.documents.orEmpty().forEach { doc ->
-                        val thumbnailKey = doc.getString("thumbnailStorageKey").orEmpty()
-                        if (thumbnailKey.isNotBlank()) mediaJobs += scope.launch {
-                            viewModel.refreshSignedUrl(thumbnailKey)?.let { url ->
-                                if (active) reelPosts = reelPosts.map {
-                                    if (it.id == doc.id) it.copy(thumbnailUrl = url, imageUrl = url) else it
-                                }
+                    // Posters en lote (antes uno por reel): misma lógica que
+                    // las fotos, una petición para toda la tanda.
+                    val thumbKeys = snapshot?.documents.orEmpty()
+                        .mapNotNull { it.getString("thumbnailStorageKey")?.takeIf { k -> k.isNotBlank() } }
+                        .distinct()
+                    if (thumbKeys.isNotEmpty()) {
+                        mediaJobs += scope.launch {
+                            val fresh = viewModel.signUrls(thumbKeys)
+                            if (!active || fresh.isEmpty()) return@launch
+                            reelPosts = reelPosts.map { post ->
+                                fresh[post.thumbnailStorageKey]
+                                    ?.let { post.copy(thumbnailUrl = it, imageUrl = it) } ?: post
                             }
                         }
                     }
@@ -321,6 +332,7 @@ fun ProfileScreen(
                                                     imageUrl = postDoc.getString("imageUrl").orEmpty(),
                                                     imageBase64 = postDoc.getString("imageBase64").orEmpty(),
                                                     storageKey = postDoc.getString("storageKey").orEmpty(),
+                                                    thumbnailStorageKey = postDoc.getString("thumbnailStorageKey").orEmpty(),
                                                     videoUrl = postDoc.getString("videoUrl").orEmpty(),
                                                     thumbnailUrl = postDoc.getString("thumbnailUrl").orEmpty(),
                                                     isVideo = postDoc.getBoolean("isVideo") ?: false,
@@ -340,6 +352,30 @@ fun ProfileScreen(
                                 savedFailed = anyFailed
                                 savedPosts = list.sortedByDescending { it.timestamp }
                                 savedLoaded = true
+                                // Previews de guardados en lote: fotos por
+                                // storageKey y posters por thumbnailStorageKey.
+                                val savedKeys = list.flatMap { saved ->
+                                    listOfNotNull(
+                                        saved.storageKey.takeIf { it.isNotBlank() && !saved.isVideo },
+                                        saved.thumbnailStorageKey.takeIf { it.isNotBlank() }
+                                    )
+                                }.distinct()
+                                if (savedKeys.isNotEmpty()) {
+                                    val fresh = viewModel.signUrls(savedKeys)
+                                    if (active && generation == savedGeneration && fresh.isNotEmpty()) {
+                                        savedPosts = savedPosts.map { saved ->
+                                            val byKey = fresh[saved.storageKey]
+                                            val byThumb = fresh[saved.thumbnailStorageKey]
+                                            when {
+                                                saved.isVideo && byThumb != null ->
+                                                    saved.copy(thumbnailUrl = byThumb, imageUrl = byThumb)
+                                                !saved.isVideo && byKey != null ->
+                                                    saved.copy(imageUrl = byKey)
+                                                else -> saved
+                                            }
+                                        }
+                                    }
+                                }
                             }
                         }
                     }

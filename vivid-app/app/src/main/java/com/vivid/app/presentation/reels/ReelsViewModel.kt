@@ -368,13 +368,19 @@ class ReelsViewModel @Inject constructor(
         // (Worker aún sin endpoint, sin red), el mapa viene vacío y cada
         // documento degrada a su URL guardada, igual que antes.
         val batchNow = System.currentTimeMillis()
-        val keysToSign = docs.mapNotNull { doc ->
+        // Vídeo (si la URL de Room no sirve) + poster (siempre: su URL
+        // guardada caduca igual y sin ella no hay preview mientras carga
+        // el player). Ambas viajan en el mismo lote.
+        val keysToSign = docs.flatMap { doc ->
             val key = doc.getString("storageKey").orEmpty()
             val cached = cachedByKey[key]
             val usable = cached?.takeIf {
                 it.videoUrl.isNotBlank() && it.videoUrlExpiresAt > batchNow + reuseThresholdMs
             }
-            key.takeIf { it.isNotBlank() && usable == null }
+            val videoKey = key.takeIf { it.isNotBlank() && usable == null }
+            val thumbKey = doc.getString("thumbnailStorageKey").orEmpty()
+                .takeIf { it.isNotBlank() }
+            listOfNotNull(videoKey, thumbKey)
         }.distinct()
         val freshByKey: Map<String, String> = if (keysToSign.isEmpty()) {
             emptyMap()
@@ -429,11 +435,16 @@ class ReelsViewModel @Inject constructor(
 
                     if (videoUrl.isBlank()) return@async null
 
+                    val thumbKey = doc.getString("thumbnailStorageKey").orEmpty()
+                    val thumbnailUrl = freshByKey[thumbKey]
+                        ?: doc.getString("thumbnailUrl").orEmpty()
+
                     Reel(
                         id = doc.id,
                         userId = doc.getString("userId").orEmpty(),
                         videoUrl = videoUrl,
-                        thumbnailUrl = doc.getString("thumbnailUrl").orEmpty(),
+                        thumbnailUrl = thumbnailUrl,
+                        thumbnailStorageKey = thumbKey,
                         username = doc.getString("username") ?: "usuario",
                         caption = doc.getString("caption").orEmpty(),
                         likes = doc.getLong("likes")?.toInt() ?: 0,

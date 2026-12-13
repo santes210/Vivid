@@ -36,6 +36,7 @@ data class ProfilePost(
     val imageUrl: String = "",
     val imageBase64: String = "",
     val storageKey: String = "",
+    val thumbnailStorageKey: String = "",
     val videoUrl: String = "",
     val thumbnailUrl: String = "",
     val isVideo: Boolean = false,

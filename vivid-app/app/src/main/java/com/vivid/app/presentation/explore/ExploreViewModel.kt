@@ -10,6 +10,7 @@ import com.google.firebase.firestore.FirebaseFirestore
 import com.vivid.app.data.local.dao.PostDao
 import com.vivid.app.data.local.entity.toCachedEntity
 import com.vivid.app.data.paging.ExplorePaging
+import com.vivid.app.data.storage.StorageProvider
 import com.vivid.app.data.paging.ExplorePostsPagingSource
 import com.vivid.app.domain.repository.HashtagRepository
 import com.vivid.app.presentation.feed.PostData
@@ -43,7 +44,8 @@ class ExploreViewModel @Inject constructor(
     private val firestore: FirebaseFirestore,
     private val hashtagRepository: HashtagRepository,
     private val postDao: PostDao,
-    private val exploreSession: ExploreSession
+    private val exploreSession: ExploreSession,
+    private val storage: StorageProvider
 ) : ViewModel() {
 
     private val _selectedTag = MutableStateFlow(ExplorePaging.ALL_TAG)
@@ -108,7 +110,10 @@ class ExploreViewModel @Inject constructor(
                         runCatching {
                             postDao.insertPosts(page.map { it.toCachedEntity() })
                         }
-                    }
+                    },
+                    // Re-firma en lote las previews de la página (las URLs de
+                    // Firestore caducan a los 7 días): ver ExplorePaging.
+                    storage = storage
                 )
             }
         ).flow

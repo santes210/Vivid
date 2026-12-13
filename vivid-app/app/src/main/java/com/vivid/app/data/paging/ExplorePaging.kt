@@ -5,6 +5,7 @@ import androidx.paging.PagingState
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.Query
+import com.vivid.app.data.storage.StorageProvider
 import com.vivid.app.domain.model.PostVisibility
 import com.vivid.app.presentation.feed.PostData
 import com.vivid.app.util.Hashtags
@@ -72,7 +73,13 @@ class ExplorePostsPagingSource(
     private val blockedUserIds: Set<String>,
     private val pageSize: Int = ExplorePaging.POST_PAGE_SIZE,
     /** Cada página cargada se reporta aquí para alimentar el cache Room. */
-    private val onPostsLoaded: (suspend (List<PostData>) -> Unit)? = null
+    private val onPostsLoaded: (suspend (List<PostData>) -> Unit)? = null,
+    /**
+     * Firma en lote las URLs de la página (1 petición al Worker por página
+     * en vez de previews muertas por URLs caducadas de Firestore). Null =
+     * comportamiento legacy (URLs guardadas tal cual), útil en tests.
+     */
+    private val storage: StorageProvider? = null
 ) : PagingSource<DocumentSnapshot, PostData>() {
 
     override fun getRefreshKey(state: PagingState<DocumentSnapshot, PostData>): DocumentSnapshot? {
@@ -90,8 +97,47 @@ class ExplorePostsPagingSource(
             val cursor = params.key
             if (cursor != null) query = query.startAfter(cursor)
             val snapshot = query.limit(pageSize.toLong()).get().await()
-            val data = snapshot.documents.mapNotNull { doc ->
+            val mapped = snapshot.documents.mapNotNull { doc ->
                 mapExplorePost(doc, blockedUserIds)
+            }
+            // Las URLs guardadas en Firestore son firmas de subida (7 días):
+            // pasadas de caducidad, las previews del grid morían en silencio
+            // (Explorar no tenía el reintento por error que sí tiene el
+            // Feed). Se re-firman en lote aquí — una petición por página —
+            // y el resultado es lo que se cachea en Room y se pinta.
+            val data = if (storage == null) {
+                mapped
+            } else {
+                val keys = mapped.flatMap { post ->
+                    listOfNotNull(
+                        post.storageKey.takeIf { it.isNotBlank() },
+                        post.thumbnailStorageKey.takeIf { it.isNotBlank() },
+                        post.musicStorageKey.takeIf { it.isNotBlank() }
+                    )
+                }.distinct()
+                val fresh = if (keys.isEmpty()) {
+                    emptyMap()
+                } else {
+                    try {
+                        storage.signDownloadUrls(keys)
+                    } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        emptyMap()
+                    }
+                }
+                if (fresh.isEmpty()) {
+                    mapped
+                } else {
+                    mapped.map { post ->
+                        post.copy(
+                            imageUrl = fresh[post.storageKey] ?: post.imageUrl,
+                            videoUrl = if (post.isVideo) fresh[post.storageKey] ?: post.videoUrl else post.videoUrl,
+                            thumbnailUrl = fresh[post.thumbnailStorageKey] ?: post.thumbnailUrl,
+                            musicUrl = fresh[post.musicStorageKey] ?: post.musicUrl
+                        )
+                    }
+                }
             }
             val last = snapshot.documents.lastOrNull()
             if (data.isNotEmpty()) onPostsLoaded?.invoke(data)
@@ -127,6 +173,9 @@ internal fun mapExplorePost(doc: DocumentSnapshot, blockedUserIds: Set<String>):
         videoUrl = doc.getString("videoUrl") ?: "",
         isVideo = doc.getBoolean("isVideo") ?: false,
         thumbnailUrl = doc.getString("thumbnailUrl") ?: "",
+        thumbnailStorageKey = doc.getString("thumbnailStorageKey") ?: "",
+        musicStorageKey = doc.getString("musicStorageKey") ?: "",
+        musicUrl = doc.getString("musicUrl") ?: "",
         caption = doc.getString("caption") ?: "",
         altText = doc.getString("altText").orEmpty(),
         likesCount = doc.getLong("likesCount")?.toInt() ?: 0,
