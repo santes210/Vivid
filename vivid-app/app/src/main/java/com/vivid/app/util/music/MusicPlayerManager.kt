@@ -42,6 +42,7 @@ data class MusicTrackUi(
 ) {
     fun toMediaItem(): MediaItem =
         MediaItem.Builder()
+            .setMediaId(id)
             .setUri(mediaUri)
             .setMediaMetadata(
                 MediaMetadata.Builder()
@@ -357,9 +358,15 @@ object MusicPlayerManager {
     private var pendingAction: ((MediaController) -> Unit)? = null
     private var appContext: Context? = null
 
+    /** Fin del temporizador de apagado (epoch ms, 0 = desactivado). */
+    val sleepTimerEndsAtMs = MutableStateFlow(0L)
+    private var sleepJob: kotlinx.coroutines.Job? = null
+
     fun init(context: Context) {
         val appCtx = context.applicationContext
         appContext = appCtx
+        MusicFavorites.init(appCtx)
+        MusicHistory.init(appCtx)
         if (controller != null || connecting) return
         connecting = true
         try {
@@ -411,16 +418,49 @@ object MusicPlayerManager {
         }
     }
 
-    fun playQueue(context: Context, tracks: List<MusicTrackUi>, startIndex: Int) {
+    fun playQueue(
+        context: Context,
+        tracks: List<MusicTrackUi>,
+        startIndex: Int,
+        shuffle: Boolean = false
+    ) {
         if (tracks.isEmpty()) return
         val items = tracks.map { it.toMediaItem() }
         val start = startIndex.coerceIn(0, items.lastIndex)
         withController(context) { ctl ->
             ctl.setMediaItems(items)
+            ctl.shuffleModeEnabled = shuffle
             ctl.seekToDefaultPosition(start)
             ctl.prepare()
             ctl.play()
             syncFromController()
+            MusicHistory.record(context, tracks[start].id)
+        }
+    }
+
+    /** Salta a una posición de la cola actual (sección "A continuación"). */
+    fun jumpTo(context: Context, index: Int) = withController(context) { ctl ->
+        if (index in 0 until ctl.mediaItemCount) {
+            ctl.seekToDefaultPosition(index)
+            ctl.play()
+        }
+    }
+
+    /** Temporizador de apagado: pausa al llegar a cero (0 = quitar). */
+    fun setSleepTimer(context: Context, minutes: Int) {
+        init(context)
+        sleepJob?.cancel()
+        sleepJob = null
+        if (minutes <= 0) {
+            sleepTimerEndsAtMs.value = 0L
+            return
+        }
+        val endsAt = System.currentTimeMillis() + minutes * 60_000L
+        sleepTimerEndsAtMs.value = endsAt
+        sleepJob = scope.launch {
+            delay(minutes * 60_000L)
+            controller?.pause()
+            sleepTimerEndsAtMs.value = 0L
         }
     }
 
@@ -480,11 +520,77 @@ object MusicPlayerManager {
 
     private class ControllerListener : Player.Listener {
         override fun onIsPlayingChanged(isPlaying: Boolean) = MusicPlayerManager.syncFromController()
-        override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) = MusicPlayerManager.syncFromController()
+        override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+            MusicPlayerManager.syncFromController()
+            // Historial para la sección "Recientes" (mediaId = MusicTrackUi.id).
+            mediaItem?.mediaId?.takeIf { it.isNotBlank() }?.let { playedId ->
+                MusicPlayerManager.appContext?.let { ctx -> MusicHistory.record(ctx, playedId) }
+            }
+        }
         override fun onPlaybackStateChanged(playbackState: Int) = MusicPlayerManager.syncFromController()
         override fun onRepeatModeChanged(repeatMode: Int) = MusicPlayerManager.syncFromController()
         override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) = MusicPlayerManager.syncFromController()
         override fun onPlaybackParametersChanged(playbackParameters: androidx.media3.common.PlaybackParameters) =
             MusicPlayerManager.syncFromController()
+    }
+}
+
+/** Favoritos del reproductor (ids de MusicTrackUi), persistidos en el dispositivo. */
+object MusicFavorites {
+    private const val PREFS = "music_favorites"
+    private const val KEY = "favorite_ids"
+
+    val favorites = MutableStateFlow<Set<String>>(emptySet())
+
+    @Volatile
+    private var loaded = false
+
+    fun init(context: Context) {
+        if (loaded) return
+        loaded = true
+        favorites.value = context.applicationContext
+            .getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getStringSet(KEY, emptySet()).orEmpty().toSet()
+    }
+
+    fun toggle(context: Context, trackId: String) {
+        init(context)
+        val next = if (trackId in favorites.value) favorites.value - trackId
+        else favorites.value + trackId
+        favorites.value = next
+        context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit().putStringSet(KEY, next).apply()
+    }
+
+    fun isFavorite(trackId: String): Boolean = trackId in favorites.value
+}
+
+/** Historial reciente (ids en orden, más reciente primero, máximo 20). */
+object MusicHistory {
+    private const val PREFS = "music_history"
+    private const val KEY = "recent_ids"
+    private const val MAX = 20
+
+    val recentIds = MutableStateFlow<List<String>>(emptyList())
+
+    @Volatile
+    private var loaded = false
+
+    fun init(context: Context) {
+        if (loaded) return
+        loaded = true
+        val raw = context.applicationContext
+            .getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getString(KEY, "")
+            .orEmpty()
+        recentIds.value = raw.split(",").filter { it.isNotBlank() }
+    }
+
+    fun record(context: Context, trackId: String) {
+        init(context)
+        val next = (listOf(trackId) + recentIds.value.filter { it != trackId }).take(MAX)
+        recentIds.value = next
+        context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit().putString(KEY, next.joinToString(",")).apply()
     }
 }

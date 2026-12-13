@@ -35,6 +35,8 @@ import com.vivid.app.theme.VividMaterialShapes
 import com.vivid.app.theme.VividSpace
 import com.vivid.app.ui.components.VividAsyncImage
 import com.vivid.app.ui.components.rememberVividMorph
+import com.vivid.app.util.music.MusicFavorites
+import com.vivid.app.util.music.MusicHistory
 import com.vivid.app.util.music.MusicPlayerManager
 import com.vivid.app.util.music.MusicTrackUi
 import com.vivid.app.util.music.formatMusicTime
@@ -70,7 +72,7 @@ private fun audioPermissionToRequest(): String =
  * SliderState (1.5), ToggleButton, ButtonGroup de velocidad e indicadores
  * ondulados.
  */
-private enum class DeviceMusicFilter { ALL, LONG, WITH_ARTIST }
+private enum class DeviceMusicFilter { ALL, LONG, WITH_ARTIST, FAVORITES }
 
 private enum class DeviceMusicSort { TITLE, ARTIST, LONGEST, SHORTEST }
 
@@ -86,6 +88,9 @@ private fun hasKnownArtist(artist: String): Boolean {
 fun MusicPlayerScreen(onBack: () -> Unit) {
     val context = LocalContext.current
     val state by MusicPlayerManager.state.collectAsState()
+    val favorites by MusicFavorites.favorites.collectAsState()
+    val recentIds by MusicHistory.recentIds.collectAsState()
+    val sleepEndsAt by MusicPlayerManager.sleepTimerEndsAtMs.collectAsState()
 
     LaunchedEffect(Unit) { MusicPlayerManager.init(context) }
 
@@ -120,12 +125,13 @@ fun MusicPlayerScreen(onBack: () -> Unit) {
         }
     }
 
-    val visibleDevice = remember(deviceTracks, query, deviceFilter, deviceSort) {
+    val visibleDevice = remember(deviceTracks, query, deviceFilter, deviceSort, favorites) {
         val searched = filtered(deviceTracks)
         val byRule = when (deviceFilter) {
             DeviceMusicFilter.ALL -> searched
             DeviceMusicFilter.LONG -> searched.filter { it.durationMs > 60_000 }
             DeviceMusicFilter.WITH_ARTIST -> searched.filter { hasKnownArtist(it.artist) }
+            DeviceMusicFilter.FAVORITES -> searched.filter { it.id in favorites }
         }
         when (deviceSort) {
             DeviceMusicSort.TITLE -> byRule.sortedBy { it.title.lowercase() }
@@ -137,7 +143,20 @@ fun MusicPlayerScreen(onBack: () -> Unit) {
         }
     }
     val deviceTotalMs = remember(deviceTracks) { deviceTracks.sumOf { it.durationMs } }
-    val visibleVivid = remember(query) { filtered(vividLibraryTracks()) }
+    val visibleVivid = remember(query, deviceFilter, favorites) {
+        val searched = filtered(vividLibraryTracks())
+        if (deviceFilter == DeviceMusicFilter.FAVORITES) {
+            searched.filter { it.id in favorites }
+        } else {
+            searched
+        }
+    }
+    val allTracksById = remember(deviceTracks) {
+        (deviceTracks + vividLibraryTracks()).associateBy { it.id }
+    }
+    val historyTracks = remember(recentIds, allTracksById) {
+        recentIds.mapNotNull { allTracksById[it] }.take(10)
+    }
     val currentTrack = queue.getOrNull(state.index)
 
     Scaffold(
@@ -324,6 +343,64 @@ fun MusicPlayerScreen(onBack: () -> Unit) {
                             )
                         }
                     }
+
+                    Spacer(Modifier.height(VividSpace.xs))
+                    var showTimerMenu by remember { mutableStateOf(false) }
+                    Box {
+                        OutlinedButton(onClick = { showTimerMenu = true }) {
+                            Icon(Icons.Default.Timer, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(VividSpace.xxs))
+                            Text(
+                                if (sleepEndsAt > 0) {
+                                    val remainingMin = kotlin.math.ceil(
+                                        (sleepEndsAt - System.currentTimeMillis()).coerceAtLeast(0) / 60000.0
+                                    ).toInt()
+                                    "Apagado en $remainingMin min"
+                                } else {
+                                    "Temporizador"
+                                }
+                            )
+                        }
+                        DropdownMenu(expanded = showTimerMenu, onDismissRequest = { showTimerMenu = false }) {
+                            listOf(15, 30, 45, 60).forEach { minutes ->
+                                DropdownMenuItem(
+                                    text = { Text("$minutes minutos") },
+                                    onClick = {
+                                        MusicPlayerManager.setSleepTimer(context, minutes)
+                                        showTimerMenu = false
+                                    }
+                                )
+                            }
+                            if (sleepEndsAt > 0) {
+                                DropdownMenuItem(
+                                    text = { Text("Quitar temporizador") },
+                                    onClick = {
+                                        MusicPlayerManager.setSleepTimer(context, 0)
+                                        showTimerMenu = false
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // ── A continuación (cola actual) ──
+            if (queue.isNotEmpty()) {
+                item {
+                    Text(
+                        "A continuación · ${queue.size}",
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
+                    )
+                }
+                itemsIndexed(queue, key = { _, track -> "queue_${track.id}" }) { index, track ->
+                    MusicTrackRow(
+                        track = track,
+                        isCurrent = state.index == index,
+                        isPlaying = state.index == index && state.isPlaying,
+                        isFavorite = track.id in favorites,
+                        onClick = { MusicPlayerManager.jumpTo(context, index) }
+                    )
                 }
             }
 
@@ -378,6 +455,28 @@ fun MusicPlayerScreen(onBack: () -> Unit) {
                 }
             }
 
+            // ── Recientes ──
+            if (historyTracks.isNotEmpty() && query.isEmpty() && deviceFilter == DeviceMusicFilter.ALL) {
+                item {
+                    Text(
+                        "Recientes",
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
+                    )
+                }
+                itemsIndexed(historyTracks, key = { _, track -> "hist_${track.id}" }) { index, track ->
+                    MusicTrackRow(
+                        track = track,
+                        isCurrent = currentTrack?.id == track.id,
+                        isPlaying = currentTrack?.id == track.id && state.isPlaying,
+                        isFavorite = track.id in favorites,
+                        onClick = {
+                            queue = historyTracks
+                            MusicPlayerManager.playQueue(context, historyTracks, index)
+                        }
+                    )
+                }
+            }
+
             if (loadingDevice) {
                 item { LinearWavyProgressIndicator(Modifier.fillMaxWidth()) }
             }
@@ -395,6 +494,26 @@ fun MusicPlayerScreen(onBack: () -> Unit) {
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
+                        Row(horizontalArrangement = Arrangement.spacedBy(VividSpace.xs)) {
+                            FilledTonalButton(onClick = {
+                                queue = visibleDevice
+                                MusicPlayerManager.playQueue(context, visibleDevice, 0)
+                            }) {
+                                Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(VividSpace.xxs))
+                                Text("Reproducir todo")
+                            }
+                            OutlinedButton(onClick = {
+                                queue = visibleDevice
+                                MusicPlayerManager.playQueue(
+                                    context, visibleDevice, visibleDevice.indices.random(), shuffle = true
+                                )
+                            }) {
+                                Icon(Icons.Default.Shuffle, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(VividSpace.xxs))
+                                Text("Aleatorio")
+                            }
+                        }
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(VividSpace.xs)) {
                             item {
                                 FilterChip(
@@ -415,6 +534,13 @@ fun MusicPlayerScreen(onBack: () -> Unit) {
                                     selected = deviceFilter == DeviceMusicFilter.WITH_ARTIST,
                                     onClick = { deviceFilter = DeviceMusicFilter.WITH_ARTIST },
                                     label = { Text("Con autor") }
+                                )
+                            }
+                            item {
+                                FilterChip(
+                                    selected = deviceFilter == DeviceMusicFilter.FAVORITES,
+                                    onClick = { deviceFilter = DeviceMusicFilter.FAVORITES },
+                                    label = { Text("Favoritas") }
                                 )
                             }
                         }
@@ -456,6 +582,7 @@ fun MusicPlayerScreen(onBack: () -> Unit) {
                         track = track,
                         isCurrent = isCurrent,
                         isPlaying = isCurrent && state.isPlaying,
+                        isFavorite = track.id in favorites,
                         onClick = {
                             queue = visibleDevice
                             MusicPlayerManager.playQueue(context, visibleDevice, index)
@@ -490,6 +617,7 @@ fun MusicPlayerScreen(onBack: () -> Unit) {
                         track = track,
                         isCurrent = isCurrent,
                         isPlaying = isCurrent && state.isPlaying,
+                        isFavorite = track.id in favorites,
                         onClick = {
                             queue = visibleVivid
                             MusicPlayerManager.playQueue(context, visibleVivid, index)
@@ -506,8 +634,10 @@ private fun MusicTrackRow(
     track: MusicTrackUi,
     isCurrent: Boolean,
     isPlaying: Boolean,
+    isFavorite: Boolean = false,
     onClick: () -> Unit
 ) {
+    val context = LocalContext.current
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -560,6 +690,14 @@ private fun MusicTrackRow(
                 overflow = TextOverflow.Ellipsis
             )
         }
+        IconButton(onClick = { MusicFavorites.toggle(context, track.id) }) {
+            Icon(
+                if (isFavorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
+                contentDescription = if (isFavorite) "Quitar de favoritas" else "Marcar favorita",
+                tint = if (isFavorite) MaterialTheme.colorScheme.primary
+                else MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
         if (isCurrent && isPlaying) {
             LoadingIndicator(
                 modifier = Modifier.size(28.dp),
@@ -598,6 +736,7 @@ internal fun MiniMusicPlayerBar(
             .padding(horizontal = VividSpace.s, vertical = VividSpace.xxs)
             .clickable(onClick = onOpenPlayer)
     ) {
+        Column {
         Row(
             modifier = Modifier.padding(horizontal = VividSpace.s, vertical = VividSpace.xs),
             verticalAlignment = Alignment.CenterVertically
@@ -650,6 +789,23 @@ internal fun MiniMusicPlayerBar(
             IconButton(onClick = { MusicPlayerManager.stopAndClear(context) }) {
                 Icon(Icons.Default.Close, contentDescription = "Detener")
             }
+        }
+        // Onda de progreso (M3 Expressive): cuánto lleva de la canción, en
+        // vez de una barra lineal clásica. Determinada por posición/duración.
+        LinearWavyProgressIndicator(
+            progress = {
+                if (state.durationMs > 0) {
+                    (state.positionMs.toFloat() / state.durationMs).coerceIn(0f, 1f)
+                } else {
+                    0f
+                }
+            },
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = VividSpace.s),
+            color = MaterialTheme.colorScheme.primary,
+            trackColor = MaterialTheme.colorScheme.surfaceContainerHighest
+        )
         }
     }
 }
