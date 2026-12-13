@@ -14,13 +14,22 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
 /**
  * Tests HTTP del proveedor contra un MockWebServer local: la caché de
  * URLs firmadas, la firma en lote y la degradación a firma individual
  * cuando el Worker aún no tiene /storage/sign-batch. Sin red real ni
  * Firebase real (Auth va mockeado como en el resto de la suite).
+ *
+ * Robolectric (SDK 34): en JVM pura, los stubs de android.jar rompen la
+ * inicialización de FirebasePerf (NetworkRequestMetricBuilder usa
+ * android.os.Bundle real). Con el framework real eso no ocurre.
  */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
 class WorkerStorageProviderTest {
 
     private lateinit var server: MockWebServer
