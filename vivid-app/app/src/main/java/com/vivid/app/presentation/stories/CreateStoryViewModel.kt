@@ -50,7 +50,10 @@ class CreateStoryViewModel @Inject constructor(
         context: Context,
         videoUri: Uri,
         caption: String,
-        audioUri: Uri? = null
+        audioUri: Uri? = null,
+        // Overlays interactivos (dibujo/encuesta/enlace) como metadatos: en
+        // vídeo no se queman, el visor los repinta encima del player.
+        overlays: List<StoryOverlay> = emptyList()
     ) {
         viewModelScope.launch {
             try {
@@ -163,7 +166,8 @@ class CreateStoryViewModel @Inject constructor(
                     videoUrl = videoUrl,
                     thumbnailUrl = thumbUrl,
                     caption = caption,
-                    storageKey = videoKey
+                    storageKey = videoKey,
+                    overlays = overlays
                 )
 
                 _state.value = CreateStoryUiState.Success
@@ -208,7 +212,8 @@ class CreateStoryViewModel @Inject constructor(
         videoUrl: String,
         thumbnailUrl: String,
         caption: String,
-        storageKey: String
+        storageKey: String,
+        overlays: List<StoryOverlay> = emptyList()
     ) {
         val now = System.currentTimeMillis()
         val expiresAt = now + 24 * 60 * 60 * 1000L
@@ -223,7 +228,7 @@ class CreateStoryViewModel @Inject constructor(
         val isVideo = videoUrl.isNotBlank()
         val mediaUrl = if (isVideo) thumbnailUrl else ""
 
-        val data = mapOf(
+        val data = mutableMapOf<String, Any?>(
             "userId" to uid,
             "username" to username,
             "avatarUrl" to avatarUrl,
@@ -241,6 +246,9 @@ class CreateStoryViewModel @Inject constructor(
             "expiresAt" to expiresAt,
             "viewersCount" to 0
         )
+        if (overlays.isNotEmpty()) {
+            data["overlays"] = overlays.map { it.toFirestoreMap() }
+        }
 
         firestore.collection("stories").add(data).await()
     }

@@ -316,6 +316,25 @@ service cloud.firestore {
         allow delete: if isUser(viewerId)
           || get(/databases/$(database)/documents/stories/$(storyId)).data.userId == request.auth.uid;
       }
+
+      // Votos de encuesta: un voto por usuario ({choice, createdAt}); el
+      // autor y cualquiera que pueda ver la story pueden leer el agregado.
+      match /pollVotes/{voterId} {
+        function canReadPoll() {
+          let story = get(/databases/$(database)/documents/stories/$(storyId)).data;
+          return signedIn()
+            && canReadOwnedContent(story.userId, story.get('isPrivate', true))
+            && story.get('expiresAt', 0) > request.time.toMillis();
+        }
+        allow read: if canReadPoll();
+        allow create, update: if canReadPoll()
+          && isUser(voterId)
+          && request.resource.data.keys().hasOnly(['choice', 'createdAt'])
+          && request.resource.data.choice is int
+          && request.resource.data.choice in [0, 1]
+          && request.resource.data.createdAt == request.time;
+        allow delete: if isUser(voterId);
+      }
     }
 
     // ─────────────────────────────────────────────────

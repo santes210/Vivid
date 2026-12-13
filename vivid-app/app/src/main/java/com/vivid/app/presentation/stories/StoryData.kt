@@ -30,8 +30,97 @@ data class Story(
     val expiresAt: Long = 0L,
     val isPrivate: Boolean = false,
     val storageKey: String = "",
-    val hasUnseenStory: Boolean = true
+    val hasUnseenStory: Boolean = true,
+    // Overlays interactivos persistidos como metadatos (SOLO en stories de
+    // vídeo: en foto van quemados en el bitmap). Vacío en stories legacy y
+    // en las leídas desde la caché Room (la entidad no los guarda).
+    val overlays: List<StoryOverlay> = emptyList()
 )
+
+/** Overlay → mapa Firestore (números como Double para tolerar Long/Double al leer). */
+fun StoryOverlay.toFirestoreMap(): Map<String, Any?> = when (this) {
+    is StoryOverlay.TextOverlay -> mapOf(
+        "type" to "text", "x" to x.toDouble(), "y" to y.toDouble(),
+        "rotation" to rotation.toDouble(), "scale" to scale.toDouble(),
+        "text" to text, "color" to color, "fontSizeSp" to fontSizeSp.toDouble(),
+        "fontWeight" to fontWeight.name
+    )
+    is StoryOverlay.StickerOverlay -> mapOf(
+        "type" to "sticker", "x" to x.toDouble(), "y" to y.toDouble(),
+        "rotation" to rotation.toDouble(), "scale" to scale.toDouble(),
+        "emoji" to emoji, "color" to color
+    )
+    is StoryOverlay.DrawOverlay -> mapOf(
+        "type" to "draw",
+        "strokes" to strokes.map { stroke ->
+            mapOf<String, Any?>(
+                "points" to stroke.points.map { point -> listOf(point.first.toDouble(), point.second.toDouble()) },
+                "color" to stroke.color,
+                "width" to stroke.width.toDouble()
+            )
+        }
+    )
+    is StoryOverlay.PollOverlay -> mapOf(
+        "type" to "poll", "x" to x.toDouble(), "y" to y.toDouble(),
+        "rotation" to rotation.toDouble(), "scale" to scale.toDouble(),
+        "question" to question, "optionA" to optionA, "optionB" to optionB
+    )
+    is StoryOverlay.LinkOverlay -> mapOf(
+        "type" to "link", "x" to x.toDouble(), "y" to y.toDouble(),
+        "rotation" to rotation.toDouble(), "scale" to scale.toDouble(),
+        "url" to url, "label" to label
+    )
+}
+
+/** Mapa Firestore → overlay. Tolera Long/Int/Double de Firestore en cada número. */
+fun storyOverlayFromMap(map: Map<*, *>): StoryOverlay? {
+    fun num(value: Any?): Float = (value as? Number)?.toFloat() ?: 0f
+    fun int(value: Any?): Int = (value as? Number)?.toInt() ?: 0
+    fun str(value: Any?): String = value as? String ?: ""
+    fun baseX() = num(map["x"]).let { if (it == 0f) 0.5f else it }
+    fun baseY(default: Float) = if (map["y"] == null) default else num(map["y"])
+    return when (map["type"] as? String) {
+        "text" -> StoryOverlay.TextOverlay(
+            x = baseX(), y = baseY(0.5f), rotation = num(map["rotation"]), scale = num(map["scale"]).let { if (it == 0f) 1f else it },
+            text = str(map["text"]), color = int(map["color"]),
+            fontSizeSp = num(map["fontSizeSp"]).let { if (it == 0f) 32f else it },
+            fontWeight = runCatching { FontWeight.valueOf(str(map["fontWeight"])) }.getOrDefault(FontWeight.BOLD)
+        )
+        "sticker" -> StoryOverlay.StickerOverlay(
+            x = baseX(), y = baseY(0.5f), rotation = num(map["rotation"]), scale = num(map["scale"]).let { if (it == 0f) 1f else it },
+            emoji = str(map["emoji"]), color = int(map["color"])
+        )
+        "draw" -> StoryOverlay.DrawOverlay(
+            strokes = (map["strokes"] as? List<*>)?.mapNotNull { rawStroke ->
+                val strokeMap = rawStroke as? Map<*, *> ?: return@mapNotNull null
+                val points = (strokeMap["points"] as? List<*>)?.mapNotNull { rawPoint ->
+                    val pair = rawPoint as? List<*> ?: return@mapNotNull null
+                    if (pair.size < 2) return@mapNotNull null
+                    num(pair[0]) to num(pair[1])
+                }.orEmpty()
+                if (points.isEmpty()) null else DrawStroke(
+                    points = points,
+                    color = int(strokeMap["color"]),
+                    width = num(strokeMap["width"]).let { if (it == 0f) 0.012f else it }
+                )
+            }.orEmpty()
+        )
+        "poll" -> StoryOverlay.PollOverlay(
+            x = baseX(), y = baseY(0.62f), rotation = num(map["rotation"]), scale = num(map["scale"]).let { if (it == 0f) 1f else it },
+            question = str(map["question"]), optionA = str(map["optionA"]), optionB = str(map["optionB"])
+        )
+        "link" -> StoryOverlay.LinkOverlay(
+            x = baseX(), y = baseY(0.78f), rotation = num(map["rotation"]), scale = num(map["scale"]).let { if (it == 0f) 1f else it },
+            url = str(map["url"]), label = str(map["label"])
+        )
+        else -> null
+    }
+}
+
+fun parseStoryOverlays(doc: DocumentSnapshot): List<StoryOverlay> =
+    (doc.get("overlays") as? List<*>)?.mapNotNull { raw ->
+        (raw as? Map<*, *>)?.let { storyOverlayFromMap(it) }
+    }.orEmpty()
 
 @androidx.compose.runtime.Immutable
 data class StoryGroup(
@@ -102,7 +191,8 @@ suspend fun buildVisibleStories(
             expiresAt = doc.getLong("expiresAt") ?: 0L,
             isPrivate = doc.getBoolean("isPrivate") ?: false,
             storageKey = doc.getString("storageKey").orEmpty(),
-            hasUnseenStory = true
+            hasUnseenStory = true,
+            overlays = parseStoryOverlays(doc)
         )
     }
 

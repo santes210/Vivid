@@ -1,13 +1,16 @@
 package com.vivid.app.presentation.stories
 
+import android.graphics.BitmapFactory
 import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -23,16 +26,26 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -51,7 +64,10 @@ import com.vivid.app.theme.VividSpace
 import com.vivid.app.theme.VividMaterialShapes
 import com.vivid.app.ui.components.VividCelebrationIcon
 import com.vivid.app.ui.components.pressPrimaryButtonShape
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * Crear Story — Material You 3 Expressive.
@@ -82,6 +98,28 @@ fun CreateStoryScreen(
     var mediaUri by remember { mutableStateOf<Uri?>(null) }
     var mediaType by remember { mutableStateOf<MediaKind?>(null) }
     var caption by remember { mutableStateOf("") }
+
+    // Overlays interactivos (dibujo / encuesta / enlace): en foto se queman
+    // en el bitmap al publicar; en vídeo viajan como metadatos en el doc.
+    var drawStrokes by remember { mutableStateOf<List<DrawStroke>>(emptyList()) }
+    var currentStroke by remember { mutableStateOf<List<Pair<Float, Float>>?>(null) }
+    var drawMode by remember { mutableStateOf(false) }
+    var drawColor by remember { mutableStateOf(android.graphics.Color.WHITE) }
+    var pollOverlay by remember { mutableStateOf<StoryOverlay.PollOverlay?>(null) }
+    var linkOverlay by remember { mutableStateOf<StoryOverlay.LinkOverlay?>(null) }
+    var showPollDialog by remember { mutableStateOf(false) }
+    var showLinkDialog by remember { mutableStateOf(false) }
+    var previewSize by remember { mutableStateOf(IntSize.Zero) }
+    val publishScope = rememberCoroutineScope()
+
+    // Al cambiar de medio se limpia el lienzo: los trazos eran del anterior.
+    LaunchedEffect(mediaUri) {
+        drawStrokes = emptyList()
+        currentStroke = null
+        drawMode = false
+        pollOverlay = null
+        linkOverlay = null
+    }
 
     // Música: soporta tanto APK (asset) como dispositivo (Uri)
     var selectedTrack by remember { mutableStateOf<MusicTrack?>(null) }
@@ -294,9 +332,39 @@ fun CreateStoryScreen(
                                             selectedTrack?.uri != null -> selectedTrack?.uri
                                             else -> null
                                         }
-                                        viewModel.publishVideoStory(context, uri, caption, finalAudioUri)
+                                        viewModel.publishVideoStory(
+                                            context, uri, caption, finalAudioUri,
+                                            overlays = buildList {
+                                                if (drawStrokes.isNotEmpty()) {
+                                                    add(StoryOverlay.DrawOverlay(strokes = drawStrokes))
+                                                }
+                                                pollOverlay?.let { add(it) }
+                                                linkOverlay?.let { add(it) }
+                                            }
+                                        )
                                     }
-                                    MediaKind.PHOTO -> viewModel.publishPhotoStory(context, uri, caption)
+                                    MediaKind.PHOTO -> {
+                                        // Foto: los overlays se queman en el
+                                        // bitmap antes de subir (mismo resultado
+                                        // que ver el visor en una foto).
+                                        val photoOverlays = buildList {
+                                            if (drawStrokes.isNotEmpty()) {
+                                                add(StoryOverlay.DrawOverlay(strokes = drawStrokes))
+                                            }
+                                            pollOverlay?.let { add(it) }
+                                            linkOverlay?.let { add(it) }
+                                        }
+                                        if (photoOverlays.isEmpty()) {
+                                            viewModel.publishPhotoStory(context, uri, caption)
+                                        } else {
+                                            publishScope.launch {
+                                                val rendered = withContext(Dispatchers.IO) {
+                                                    renderStoryPhotoWithOverlays(context, uri, photoOverlays)
+                                                }
+                                                viewModel.publishPhotoStory(context, rendered, caption)
+                                            }
+                                        }
+                                    }
                                     null -> {}
                                 }
                             }
@@ -360,7 +428,8 @@ fun CreateStoryScreen(
                     modifier = Modifier
                         .heightIn(max = 420.dp)
                         .aspectRatio(9f / 16f, matchHeightConstraintsFirst = true)
-                        .clip(VividExpressiveShapes.HeroCard),
+                        .clip(VividExpressiveShapes.HeroCard)
+                        .onSizeChanged { previewSize = it },
                     contentAlignment = Alignment.Center
                 ) {
                     when {
@@ -400,10 +469,110 @@ fun CreateStoryScreen(
                         mediaType == MediaKind.VIDEO -> VideoPreview(mediaUri!!)
                         else -> Image(
                             painter = rememberAsyncImagePainter(mediaUri),
+                            contentScale = ContentScale.Fit,
                             contentDescription = null,
-                            modifier = Modifier.fillMaxSize(),
-                            contentScale = ContentScale.Fit
+                            modifier = Modifier.fillMaxSize()
                         )
+                    }
+
+                    // ── Overlays interactivos (dibujo / encuesta / enlace) ──
+                    if (mediaUri != null) {
+                        Canvas(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .pointerInput(drawMode, drawColor) {
+                                    if (!drawMode) return@pointerInput
+                                    detectDragGestures(
+                                        onDragStart = { offset ->
+                                            currentStroke = listOf(
+                                                (offset.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f) to
+                                                    (offset.y / size.height.coerceAtLeast(1)).coerceIn(0f, 1f)
+                                            )
+                                        },
+                                        onDrag = { change, _ ->
+                                            change.consume()
+                                            val px = (change.position.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
+                                            val py = (change.position.y / size.height.coerceAtLeast(1)).coerceIn(0f, 1f)
+                                            currentStroke = (currentStroke ?: emptyList()) + (px to py)
+                                        },
+                                        onDragEnd = {
+                                            val stroke = currentStroke
+                                            if (stroke != null && stroke.size > 1) {
+                                                drawStrokes = drawStrokes + DrawStroke(stroke, drawColor)
+                                            }
+                                            currentStroke = null
+                                        },
+                                        onDragCancel = { currentStroke = null }
+                                    )
+                                }
+                        ) {
+                            val allStrokes = buildList {
+                                addAll(drawStrokes)
+                                currentStroke?.let { add(DrawStroke(it, drawColor)) }
+                            }
+                            for (stroke in allStrokes) {
+                                if (stroke.points.size < 2) continue
+                                val path = Path().apply {
+                                    stroke.points.forEachIndexed { index, point ->
+                                        val px = point.first * size.width
+                                        val py = point.second * size.height
+                                        if (index == 0) moveTo(px, py) else lineTo(px, py)
+                                    }
+                                }
+                                drawPath(
+                                    path,
+                                    color = Color(stroke.color),
+                                    style = Stroke(width = stroke.width * size.width, cap = StrokeCap.Round, join = StrokeJoin.Round)
+                                )
+                            }
+                        }
+
+                        pollOverlay?.let { poll ->
+                            StoryPollPreviewCard(
+                                poll = poll,
+                                modifier = Modifier
+                                    .offset {
+                                        IntOffset(
+                                            (poll.x * previewSize.width).toInt(),
+                                            (poll.y * previewSize.height).toInt()
+                                        )
+                                    }
+                                    .pointerInput(poll.id) {
+                                        detectDragGestures { change, dragAmount ->
+                                            change.consume()
+                                            val w = previewSize.width.coerceAtLeast(1)
+                                            val h = previewSize.height.coerceAtLeast(1)
+                                            pollOverlay = poll.copy(
+                                                x = (poll.x + dragAmount.x / w).coerceIn(0.15f, 0.85f),
+                                                y = (poll.y + dragAmount.y / h).coerceIn(0.1f, 0.9f)
+                                            )
+                                        }
+                                    }
+                            )
+                        }
+                        linkOverlay?.let { link ->
+                            StoryLinkPreviewPill(
+                                link = link,
+                                modifier = Modifier
+                                    .offset {
+                                        IntOffset(
+                                            (link.x * previewSize.width).toInt(),
+                                            (link.y * previewSize.height).toInt()
+                                        )
+                                    }
+                                    .pointerInput(link.id) {
+                                        detectDragGestures { change, dragAmount ->
+                                            change.consume()
+                                            val w = previewSize.width.coerceAtLeast(1)
+                                            val h = previewSize.height.coerceAtLeast(1)
+                                            linkOverlay = link.copy(
+                                                x = (link.x + dragAmount.x / w).coerceIn(0.15f, 0.85f),
+                                                y = (link.y + dragAmount.y / h).coerceIn(0.1f, 0.9f)
+                                            )
+                                        }
+                                    }
+                            )
+                        }
                     }
 
                     if (mediaType == MediaKind.VIDEO && mediaUri != null) {
@@ -447,6 +616,64 @@ fun CreateStoryScreen(
             }
 
             Spacer(Modifier.height(VividSpace.m))
+
+            // ── Herramientas de overlay (dibujo / encuesta / enlace) ──
+            if (mediaUri != null) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(VividSpace.xs),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    FilledTonalButton(
+                        onClick = { drawMode = !drawMode },
+                        shape = VividExpressiveShapes.SecondaryButton,
+                        colors = if (drawMode) {
+                            ButtonDefaults.filledTonalButtonColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
+                        } else {
+                            ButtonDefaults.filledTonalButtonColors()
+                        }
+                    ) { Text(if (drawMode) "Dibujando…" else "Dibujar") }
+                    if (drawStrokes.isNotEmpty()) {
+                        FilledTonalButton(
+                            onClick = { drawStrokes = drawStrokes.dropLast(1) },
+                            shape = VividExpressiveShapes.SecondaryButton
+                        ) { Text("Deshacer") }
+                    }
+                    FilledTonalButton(
+                        onClick = { showPollDialog = true },
+                        shape = VividExpressiveShapes.SecondaryButton
+                    ) { Text("Encuesta") }
+                    FilledTonalButton(
+                        onClick = { showLinkDialog = true },
+                        shape = VividExpressiveShapes.SecondaryButton
+                    ) { Text("Enlace") }
+                }
+                if (drawMode) {
+                    Spacer(Modifier.height(VividSpace.xs))
+                    Row(horizontalArrangement = Arrangement.spacedBy(VividSpace.s)) {
+                        listOf(
+                            android.graphics.Color.WHITE,
+                            android.graphics.Color.BLACK,
+                            0xFFE53935.toInt(),
+                            0xFFFFEB3B.toInt(),
+                            0xFF00BCD4.toInt()
+                        ).forEach { colorValue ->
+                            Surface(
+                                shape = CircleShape,
+                                color = Color(colorValue),
+                                border = if (drawColor == colorValue) {
+                                    BorderStroke(3.dp, MaterialTheme.colorScheme.primary)
+                                } else {
+                                    BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                                },
+                                modifier = Modifier
+                                    .size(32.dp)
+                                    .clickable { drawColor = colorValue }
+                            ) {}
+                        }
+                    }
+                }
+                Spacer(Modifier.height(VividSpace.s))
+            }
 
             if (mediaUri == null) {
                 // ── Selección de medio: tiles expresivos ──
@@ -652,6 +879,21 @@ fun CreateStoryScreen(
         }
     }
 
+    if (showPollDialog) {
+        StoryPollDialog(
+            initial = pollOverlay,
+            onDismiss = { showPollDialog = false },
+            onConfirm = { pollOverlay = it; showPollDialog = false }
+        )
+    }
+    if (showLinkDialog) {
+        StoryLinkDialog(
+            initial = linkOverlay,
+            onDismiss = { showLinkDialog = false },
+            onConfirm = { linkOverlay = it; showLinkDialog = false }
+        )
+    }
+
     if (showMusicSheet) {
         MusicSelectorBottomSheet(
             selected = selectedTrack,
@@ -732,6 +974,148 @@ fun CreateStoryScreen(
 private enum class MediaKind { PHOTO, VIDEO }
 
 @Composable
+@Composable
+private fun StoryPollPreviewCard(poll: StoryOverlay.PollOverlay, modifier: Modifier = Modifier) {
+    Surface(
+        shape = VividExpressiveShapes.MediumCard,
+        color = Color(0xFF18181C).copy(alpha = 0.92f),
+        contentColor = Color.White,
+        modifier = modifier.width(220.dp)
+    ) {
+        Column(
+            modifier = Modifier.padding(VividSpace.s),
+            verticalArrangement = Arrangement.spacedBy(VividSpace.xxs)
+        ) {
+            Text(poll.question, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold))
+            Surface(shape = VividExpressiveShapes.ChipSelected, color = Color.White.copy(alpha = 0.14f)) {
+                Text(poll.optionA, modifier = Modifier.padding(horizontal = VividSpace.s, vertical = 6.dp), style = MaterialTheme.typography.bodyMedium)
+            }
+            Surface(shape = VividExpressiveShapes.ChipSelected, color = Color.White.copy(alpha = 0.14f)) {
+                Text(poll.optionB, modifier = Modifier.padding(horizontal = VividSpace.s, vertical = 6.dp), style = MaterialTheme.typography.bodyMedium)
+            }
+        }
+    }
+}
+
+@Composable
+private fun StoryLinkPreviewPill(link: StoryOverlay.LinkOverlay, modifier: Modifier = Modifier) {
+    Surface(
+        shape = VividExpressiveShapes.ChipSelected,
+        color = Color.White,
+        contentColor = Color.Black,
+        modifier = modifier
+    ) {
+        Text(
+            text = link.label.ifBlank {
+                link.url.substringAfter("://").substringBefore('/')
+            },
+            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+            modifier = Modifier.padding(horizontal = VividSpace.m, vertical = VividSpace.xs)
+        )
+    }
+}
+
+@Composable
+private fun StoryPollDialog(
+    initial: StoryOverlay.PollOverlay?,
+    onDismiss: () -> Unit,
+    onConfirm: (StoryOverlay.PollOverlay) -> Unit
+) {
+    var question by remember { mutableStateOf(initial?.question ?: "") }
+    var optionA by remember { mutableStateOf(initial?.optionA ?: "") }
+    var optionB by remember { mutableStateOf(initial?.optionB ?: "") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Encuesta") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(VividSpace.s)) {
+                OutlinedTextField(value = question, onValueChange = { question = it }, label = { Text("Pregunta") }, singleLine = true)
+                OutlinedTextField(value = optionA, onValueChange = { optionA = it }, label = { Text("Opción 1") }, singleLine = true)
+                OutlinedTextField(value = optionB, onValueChange = { optionB = it }, label = { Text("Opción 2") }, singleLine = true)
+            }
+        },
+        confirmButton = {
+            TextButton(
+                enabled = question.isNotBlank() && optionA.isNotBlank() && optionB.isNotBlank(),
+                onClick = {
+                    onConfirm(
+                        StoryOverlay.PollOverlay(
+                            id = initial?.id ?: java.util.UUID.randomUUID().toString(),
+                            x = initial?.x ?: 0.5f,
+                            y = initial?.y ?: 0.62f,
+                            question = question.trim(),
+                            optionA = optionA.trim(),
+                            optionB = optionB.trim()
+                        )
+                    )
+                }
+            ) { Text("Añadir") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancelar") } }
+    )
+}
+
+@Composable
+private fun StoryLinkDialog(
+    initial: StoryOverlay.LinkOverlay?,
+    onDismiss: () -> Unit,
+    onConfirm: (StoryOverlay.LinkOverlay) -> Unit
+) {
+    var url by remember { mutableStateOf(initial?.url ?: "") }
+    var label by remember { mutableStateOf(initial?.label ?: "") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Enlace") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(VividSpace.s)) {
+                OutlinedTextField(value = url, onValueChange = { url = it }, label = { Text("URL (web o de perfil)") }, singleLine = true)
+                OutlinedTextField(value = label, onValueChange = { label = it }, label = { Text("Texto del sticker (opcional)") }, singleLine = true)
+            }
+        },
+        confirmButton = {
+            TextButton(
+                enabled = url.isNotBlank(),
+                onClick = {
+                    val clean = url.trim()
+                    onConfirm(
+                        StoryOverlay.LinkOverlay(
+                            id = initial?.id ?: java.util.UUID.randomUUID().toString(),
+                            x = initial?.x ?: 0.5f,
+                            y = initial?.y ?: 0.78f,
+                            url = if (clean.startsWith("http://") || clean.startsWith("https://")) clean else "https://$clean",
+                            label = label.trim()
+                        )
+                    )
+                }
+            ) { Text("Añadir") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancelar") } }
+    )
+}
+
+/** Quema los overlays en el bitmap de la foto (mismo pipeline que el editor huérfano). */
+private fun renderStoryPhotoWithOverlays(
+    context: android.content.Context,
+    uri: Uri,
+    overlays: List<StoryOverlay>
+): Uri {
+    return try {
+        val bitmap = context.contentResolver.openInputStream(uri)?.use {
+            BitmapFactory.decodeStream(it)
+        } ?: return uri
+        val rendered = StoryOverlayRenderer.renderOverlays(bitmap, overlays)
+        val outFile = java.io.File(context.cacheDir, "story_overlay_${System.currentTimeMillis()}.jpg")
+        outFile.outputStream().use { out ->
+            rendered.compress(android.graphics.Bitmap.CompressFormat.JPEG, 90, out)
+        }
+        if (rendered !== bitmap) rendered.recycle()
+        bitmap.recycle()
+        Uri.fromFile(outFile)
+    } catch (_: Exception) {
+        uri
+    }
+}
+
 private fun VideoPreview(uri: Uri) {
     val context = LocalContext.current
     val player = remember(uri) {

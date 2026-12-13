@@ -5,6 +5,7 @@ import com.vivid.app.util.PushSender
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.util.Base64
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -29,7 +30,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -49,6 +55,7 @@ import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.ListenerRegistration
 import com.google.firebase.firestore.Query
+import com.google.firebase.firestore.SetOptions
 import com.vivid.app.domain.repository.ChatRepository
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -71,7 +78,10 @@ private data class ViewerStory(
     val thumbnailUrl: String,
     val caption: String,
     val type: String,
-    val expiresAt: Long
+    val expiresAt: Long,
+    // Overlays interactivos persistidos (vídeo): dibujo/encuesta/enlace.
+    // En foto van quemados en el bitmap y aquí llegan vacíos.
+    val overlays: List<StoryOverlay> = emptyList()
 )
 
 data class StoryViewer(
@@ -131,7 +141,8 @@ fun StoryViewerRoute(
                             thumbnailUrl = story.thumbnailUrl,
                             caption = story.caption,
                             type = story.type,
-                            expiresAt = story.expiresAt
+                            expiresAt = story.expiresAt,
+                            overlays = story.overlays
                         )
                     }
                     if (cachedMapped.isNotEmpty()) {
@@ -160,7 +171,8 @@ fun StoryViewerRoute(
                 thumbnailUrl = story.thumbnailUrl,
                 caption = story.caption,
                 type = story.type,
-                expiresAt = story.expiresAt
+                expiresAt = story.expiresAt,
+                overlays = story.overlays
             )
         }
         stories = mappedStories
@@ -329,6 +341,11 @@ fun StoryViewerRoute(
                     )
                     else -> PhotoStoryView(currentStory)
                 }
+
+                // Overlays interactivos (dibujo repintado, encuesta votable,
+                // enlace tappable) sobre el media — solo llegan en vídeo,
+                // en foto ya van quemados en el bitmap.
+                StoryOverlaysLayer(story = currentStory, currentUserId = currentUserId)
 
                 // Top overlay
                 StoryViewerOverlay(
@@ -649,6 +666,157 @@ private fun PhotoStoryView(story: ViewerStory) {
             errorColor = Color.Black
         )
         else -> Box(Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 100.dp), contentAlignment = Alignment.Center) { Text("Story", color = Color.White) }
+    }
+}
+
+@Composable
+private fun StoryOverlaysLayer(story: ViewerStory, currentUserId: String) {
+    if (story.overlays.isEmpty()) return
+    val uriHandler = LocalUriHandler.current
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        // Dibujo libre: trazos normalizados repintados sobre el media.
+        val drawOverlays = story.overlays.filterIsInstance<StoryOverlay.DrawOverlay>()
+        if (drawOverlays.isNotEmpty()) {
+            Canvas(Modifier.fillMaxSize()) {
+                for (overlay in drawOverlays) {
+                    for (stroke in overlay.strokes) {
+                        if (stroke.points.size < 2) continue
+                        val path = Path().apply {
+                            stroke.points.forEachIndexed { index, point ->
+                                val px = point.first * size.width
+                                val py = point.second * size.height
+                                if (index == 0) moveTo(px, py) else lineTo(px, py)
+                            }
+                        }
+                        drawPath(
+                            path,
+                            color = Color(stroke.color),
+                            style = Stroke(
+                                width = stroke.width * size.width,
+                                cap = StrokeCap.Round,
+                                join = StrokeJoin.Round
+                            )
+                        )
+                    }
+                }
+            }
+        }
+
+        // Encuesta votable (votos en pollVotes/{uid}, agregados en cliente).
+        story.overlays.filterIsInstance<StoryOverlay.PollOverlay>().firstOrNull()?.let { poll ->
+            StoryPollVotingCard(
+                storyId = story.id,
+                poll = poll,
+                currentUserId = currentUserId,
+                modifier = Modifier.offset(x = maxWidth * poll.x, y = maxHeight * poll.y)
+            )
+        }
+
+        // Enlace: pill tappable que abre la URL en el navegador.
+        story.overlays.filterIsInstance<StoryOverlay.LinkOverlay>().firstOrNull()?.let { link ->
+            Surface(
+                shape = VividExpressiveShapes.ChipSelected,
+                color = Color.White,
+                contentColor = Color.Black,
+                modifier = Modifier
+                    .offset(x = maxWidth * link.x, y = maxHeight * link.y)
+                    .clickable { runCatching { uriHandler.openUri(link.url) } }
+            ) {
+                Text(
+                    text = link.label.ifBlank { link.url.substringAfter("://").substringBefore('/') },
+                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                    modifier = Modifier.padding(horizontal = VividSpace.m, vertical = VividSpace.xs)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun StoryPollVotingCard(
+    storyId: String,
+    poll: StoryOverlay.PollOverlay,
+    currentUserId: String,
+    modifier: Modifier = Modifier
+) {
+    val db = FirebaseFirestore.getInstance()
+    val scope = rememberCoroutineScope()
+    var votesA by remember(storyId) { mutableIntStateOf(0) }
+    var votesB by remember(storyId) { mutableIntStateOf(0) }
+    var myChoice by remember(storyId) { mutableStateOf(-1) }
+
+    DisposableEffect(storyId, currentUserId) {
+        var totalA = 0
+        var totalB = 0
+        var mine = -1
+        val registration = db.collection("stories").document(storyId)
+            .collection("pollVotes")
+            .addSnapshotListener { snap, error ->
+                if (error != null || snap == null) return@addSnapshotListener
+                totalA = 0; totalB = 0; mine = -1
+                for (doc in snap.documents) {
+                    val choice = (doc.getLong("choice") ?: 0L).toInt()
+                    if (choice == 0) totalA++ else if (choice == 1) totalB++
+                    if (doc.id == currentUserId) mine = choice
+                }
+                votesA = totalA; votesB = totalB; myChoice = mine
+            }
+        onDispose { registration.remove() }
+    }
+
+    fun optionLabel(label: String, votes: Int): String {
+        val total = votesA + votesB
+        if (total == 0) return label
+        val pct = (votes * 100 + total / 2) / total
+        return "$label · $pct%"
+    }
+
+    Surface(
+        shape = VividExpressiveShapes.MediumCard,
+        color = Color(0xFF18181C).copy(alpha = 0.92f),
+        contentColor = Color.White,
+        modifier = modifier.width(240.dp)
+    ) {
+        Column(
+            modifier = Modifier.padding(VividSpace.s),
+            verticalArrangement = Arrangement.spacedBy(VividSpace.xxs)
+        ) {
+            Text(
+                poll.question,
+                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
+            )
+            listOf(poll.optionA to 0, poll.optionB to 1).forEach { (label, choice) ->
+                val selected = myChoice == choice
+                Surface(
+                    shape = VividExpressiveShapes.ChipSelected,
+                    color = if (selected) MaterialTheme.colorScheme.primary else Color.White.copy(alpha = 0.14f),
+                    contentColor = if (selected) MaterialTheme.colorScheme.onPrimary else Color.White,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable(enabled = currentUserId.isNotBlank()) {
+                            scope.launch {
+                                runCatching {
+                                    db.collection("stories").document(storyId)
+                                        .collection("pollVotes").document(currentUserId)
+                                        .set(
+                                            mapOf(
+                                                "choice" to choice.toLong(),
+                                                "createdAt" to FieldValue.serverTimestamp()
+                                            ),
+                                            SetOptions.merge()
+                                        ).await()
+                                }
+                            }
+                        }
+                ) {
+                    Text(
+                        optionLabel(label, if (choice == 0) votesA else votesB),
+                        modifier = Modifier.padding(horizontal = VividSpace.s, vertical = 6.dp),
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                }
+            }
+        }
     }
 }
 
