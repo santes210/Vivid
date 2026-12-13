@@ -501,7 +501,7 @@
     <string name="action_add_word">Add word</string>
     <string name="muted_word_hint">Hides posts whose text contains this word</string>
     <string name="action_listen_post">Listen to post</string>
-    <string name="qr_scan_hint">Point at someone's Vivid profile QR code</string>
+    <string name="qr_scan_hint">Point at a Vivid profile QR code</string>
     <string name="qr_scan_invalid">That QR code is not a Vivid profile</string>
     <string name="qr_scan_permission">Camera permission is needed to scan</string>
     <string name="story_save">Save story</string>

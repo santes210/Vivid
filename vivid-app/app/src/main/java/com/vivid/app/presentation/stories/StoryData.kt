@@ -31,6 +31,8 @@ data class Story(
     val isPrivate: Boolean = false,
     val storageKey: String = "",
     val hasUnseenStory: Boolean = true,
+    // Destacada permanente en el perfil: exenta de la limpieza de 24 h.
+    val highlighted: Boolean = false,
     // Overlays interactivos persistidos como metadatos (SOLO en stories de
     // vídeo: en foto van quemados en el bitmap). Vacío en stories legacy y
     // en las leídas desde la caché Room (la entidad no los guarda).
@@ -192,6 +194,7 @@ suspend fun buildVisibleStories(
             isPrivate = doc.getBoolean("isPrivate") ?: false,
             storageKey = doc.getString("storageKey").orEmpty(),
             hasUnseenStory = true,
+            highlighted = doc.getBoolean("highlighted") == true,
             overlays = parseStoryOverlays(doc)
         )
     }
@@ -307,14 +310,16 @@ suspend fun deleteExpiredStoriesForCurrentUser(
 ): Int = withContext(Dispatchers.IO) {
     if (currentUserId.isBlank()) return@withContext 0
 
+    // Las destacadas viven en el perfil: quedan exentas de la limpieza.
     val expiredStories = firestore.collection("stories")
         .whereEqualTo("userId", currentUserId)
         .whereLessThanOrEqualTo("expiresAt", now)
         .get()
         .await()
+    val expiredDocs = expiredStories.documents.filter { it.getBoolean("highlighted") != true }
 
     if (storage != null) {
-        expiredStories.documents.forEach { doc ->
+        expiredDocs.forEach { doc ->
             try {
                 val storageKey = doc.getString("storageKey").orEmpty()
                 if (storageKey.isNotBlank()) {
@@ -332,10 +337,10 @@ suspend fun deleteExpiredStoriesForCurrentUser(
     }
 
     val batch = firestore.batch()
-    expiredStories.documents.forEach { batch.delete(it.reference) }
-    if (expiredStories.documents.isNotEmpty()) {
+    expiredDocs.forEach { batch.delete(it.reference) }
+    if (expiredDocs.isNotEmpty()) {
         batch.commit().await()
     }
 
-    expiredStories.size()
+    expiredDocs.size
 }

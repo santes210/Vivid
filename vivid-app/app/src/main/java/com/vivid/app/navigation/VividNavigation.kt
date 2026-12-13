@@ -509,6 +509,9 @@ fun VividNavigation(
                     onEditProfile = { navController.navigate("edit_profile") },
                     onSettings = { navController.navigate(Screen.Settings.route) },
                     onOpenQrScan = { navController.navigate(Screen.QrScan.route) },
+                    onOpenHighlightStory = { storyId ->
+                        navController.navigate("story_viewer/${Uri.encode(storyId)}")
+                    },
                     onNavigateToChat = { chatId, receiverId, receiverName ->
                         navController.navigate(
                             "chat/${Uri.encode(chatId)}/${Uri.encode(receiverId)}/${Uri.encode(receiverName)}"
@@ -528,6 +531,9 @@ fun VividNavigation(
                     onEditProfile = {},
                     onSettings = {},
                     onOpenQrScan = { navController.navigate(Screen.QrScan.route) },
+                    onOpenHighlightStory = { storyId ->
+                        navController.navigate("story_viewer/${Uri.encode(storyId)}")
+                    },
                     onNavigateToChat = { chatId, receiverId, receiverName ->
                         navController.navigate(
                             "chat/${Uri.encode(chatId)}/${Uri.encode(receiverId)}/${Uri.encode(receiverName)}"

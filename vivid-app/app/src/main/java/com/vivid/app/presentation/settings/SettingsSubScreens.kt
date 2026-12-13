@@ -217,6 +217,79 @@ fun CuentaSettingsScreen(
                             val uid = user?.uid.orEmpty()
                             if (uid.isBlank()) scope.launch { onShowSnackbar("Sin UID") }
                             else { clipboard.setText(AnnotatedString(uid)); scope.launch { onShowSnackbar("UID copiado") } }
+                        },
+                        showDivider = true
+                    )
+                    VividSettingsItem(
+                        title = "Exportar mis datos",
+                        subtitle = "JSON con tu perfil, posts y guardados en Descargas/Vivid",
+                        icon = Icons.Outlined.Download,
+                        onClick = {
+                            val uid = user?.uid.orEmpty()
+                            if (uid.isBlank()) {
+                                scope.launch { onShowSnackbar("Sin sesión") }
+                            } else {
+                                scope.launch {
+                                    val result = runCatching {
+                                        val db = FirebaseFirestore.getInstance()
+                                        val profileData = db.collection("users").document(uid).get().await().data.orEmpty()
+                                        val postDocs = db.collection("posts")
+                                            .whereEqualTo("userId", uid).limit(500).get().await().documents
+                                        val postsJson = org.json.JSONArray(
+                                            postDocs.map { doc ->
+                                                org.json.JSONObject().apply {
+                                                    put("id", doc.id)
+                                                    put("caption", doc.getString("caption").orEmpty())
+                                                    put("timestamp", doc.getLong("timestamp") ?: 0L)
+                                                    put("visibility", doc.getString("visibility") ?: "public")
+                                                    put("archived", doc.getBoolean("archived") == true)
+                                                    put("likes", doc.getLong("likesCount") ?: 0L)
+                                                    put("comments", doc.getLong("commentsCount") ?: 0L)
+                                                }
+                                            }
+                                        )
+                                        val savedIds = db.collection("users").document(uid)
+                                            .collection("savedPosts").get().await().documents.map { it.id }
+                                        val discoveryPrefs = context.getSharedPreferences(
+                                            "discovery_$uid", android.content.Context.MODE_PRIVATE
+                                        )
+                                        val json = org.json.JSONObject().apply {
+                                            put("exportedAt", System.currentTimeMillis())
+                                            put("profile", org.json.JSONObject(profileData))
+                                            put("posts", postsJson)
+                                            put("savedPostIds", org.json.JSONArray(savedIds))
+                                            put(
+                                                "discoveryHiddenPosts",
+                                                org.json.JSONArray(
+                                                    discoveryPrefs.getStringSet("hiddenPosts", emptySet()).orEmpty()
+                                                )
+                                            )
+                                            put(
+                                                "discoveryMutedAuthors",
+                                                org.json.JSONArray(
+                                                    discoveryPrefs.getStringSet("mutedAuthors", emptySet()).orEmpty()
+                                                )
+                                            )
+                                            put(
+                                                "discoveryMutedWords",
+                                                org.json.JSONArray(
+                                                    discoveryPrefs.getStringSet("mutedWords", emptySet()).orEmpty()
+                                                )
+                                            )
+                                        }
+                                        com.vivid.app.util.MediaSaver.saveBytesToDownloads(
+                                            context,
+                                            json.toString(2).toByteArray(Charsets.UTF_8),
+                                            "vivid_mis_datos.json",
+                                            "application/json"
+                                        ).getOrThrow()
+                                    }
+                                    onShowSnackbar(
+                                        if (result.isSuccess) "Datos exportados a Descargas/Vivid"
+                                        else "No se pudieron exportar tus datos"
+                                    )
+                                }
+                            }
                         }
                     )
                 }

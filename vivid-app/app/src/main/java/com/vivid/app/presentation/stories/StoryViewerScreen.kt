@@ -16,6 +16,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Visibility
@@ -80,6 +81,7 @@ private data class ViewerStory(
     val caption: String,
     val type: String,
     val expiresAt: Long,
+    val highlighted: Boolean = false,
     // Overlays interactivos persistidos (vídeo): dibujo/encuesta/enlace.
     // En foto van quemados en el bitmap y aquí llegan vacíos.
     val overlays: List<StoryOverlay> = emptyList()
@@ -148,6 +150,7 @@ fun StoryViewerRoute(
                             caption = story.caption,
                             type = story.type,
                             expiresAt = story.expiresAt,
+                            highlighted = story.highlighted,
                             overlays = story.overlays
                         )
                     }
@@ -159,8 +162,19 @@ fun StoryViewerRoute(
             }
         }
 
-        val docs = runCatching { loadVisibleStoryDocuments(db, currentUserId) }
+        val loadedDocs = runCatching { loadVisibleStoryDocuments(db, currentUserId) }
             .getOrDefault(emptyList())
+        // Destacada expirada (perfil): no entra en la query expiresAt>now,
+        // pero su doc sigue vivo — se trae directo por id para abrirla.
+        val docs = if (loadedDocs.any { it.id == initialStoryId }) {
+            loadedDocs
+        } else {
+            val direct = runCatching {
+                db.collection("stories").document(initialStoryId).get().await()
+                    .takeIf { it.exists() }
+            }.getOrNull()
+            if (direct != null) loadedDocs + direct else loadedDocs
+        }
         val visibleStories = buildVisibleStories(db, currentUserId, docs)
         val docsById = docs.associateBy { it.id }
         val mappedStories = visibleStories.map { story ->
@@ -178,6 +192,7 @@ fun StoryViewerRoute(
                 caption = story.caption,
                 type = story.type,
                 expiresAt = story.expiresAt,
+                highlighted = story.highlighted,
                 overlays = story.overlays
             )
         }
@@ -362,6 +377,19 @@ fun StoryViewerRoute(
                     isOwner = isOwner,
                     onClose = onClose,
                     onViewersClick = { showViewersSheet = true },
+                    onHighlightClick = {
+                        val target = currentStory
+                        val newValue = !target.highlighted
+                        scope.launch {
+                            runCatching {
+                                db.collection("stories").document(target.id)
+                                    .update("highlighted", newValue).await()
+                            }
+                            stories = stories.map {
+                                if (it.id == target.id) it.copy(highlighted = newValue) else it
+                            }
+                        }
+                    },
                     onSaveClick = {
                         val storyToSave = currentStory
                         scope.launch {
@@ -610,7 +638,8 @@ private fun StoryViewerOverlay(
     isOwner: Boolean,
     onClose: () -> Unit,
     onViewersClick: () -> Unit,
-    onSaveClick: (() -> Unit)? = null
+    onSaveClick: (() -> Unit)? = null,
+    onHighlightClick: (() -> Unit)? = null
 ) {
     // safeDrawing: pantalla inmersiva (el Scaffold no aplica insets), así
     // la cabecera de la story evita el notch/cutout incluso en borderless.
@@ -636,6 +665,15 @@ private fun StoryViewerOverlay(
                 }
             }
             Spacer(Modifier.weight(1f))
+            if (isOwner && onHighlightClick != null) {
+                IconButton(onClick = onHighlightClick) {
+                    Icon(
+                        Icons.Default.Bookmark,
+                        contentDescription = if (story.highlighted) "Quitar de destacadas" else "Destacar en el perfil",
+                        tint = if (story.highlighted) MaterialTheme.colorScheme.primary else Color.White
+                    )
+                }
+            }
             if (isOwner) {
                 FilledTonalIconButton(onClick = onViewersClick, modifier = Modifier.size(48.dp), colors = IconButtonDefaults.filledTonalIconButtonColors(containerColor = Color.White.copy(alpha = 0.18f), contentColor = Color.White)) {
                     Icon(Icons.Filled.Visibility, contentDescription = "Vistas", modifier = Modifier.size(18.dp))

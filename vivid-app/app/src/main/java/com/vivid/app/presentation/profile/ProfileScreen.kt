@@ -1,7 +1,9 @@
 package com.vivid.app.presentation.profile
 
 import com.vivid.app.presentation.report.ReportHelper
+import com.vivid.app.presentation.stories.Story
 import com.vivid.app.R
+import com.vivid.app.ui.components.VividAsyncImage
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.util.Base64
@@ -13,6 +15,7 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -67,6 +70,7 @@ fun ProfileScreen(
     onEditProfile: () -> Unit = {},
     onSettings: () -> Unit = {},
     onOpenQrScan: () -> Unit = {},
+    onOpenHighlightStory: (String) -> Unit = {},
     onNavigateToChat: (chatId: String, receiverId: String, name: String) -> Unit = { _, _, _ -> },
     onOpenProfile: (String) -> Unit = {},
     viewModel: ProfileViewModel = hiltViewModel()
@@ -413,6 +417,44 @@ fun ProfileScreen(
         }
     }
 
+    // Stories destacadas permanentes (highlighted=true): sobreviven a las
+    // 24 h porque la limpieza las excluye; aquí solo se listan las propias.
+    var highlightStories by remember(userId) { mutableStateOf<List<Story>>(emptyList()) }
+    DisposableEffect(userId, isOwnProfile) {
+        if (!isOwnProfile) {
+            highlightStories = emptyList()
+            onDispose { }
+        } else {
+            val registration = db.collection("stories")
+                .whereEqualTo("userId", userId)
+                .whereEqualTo("highlighted", true)
+                .orderBy("createdAt", com.google.firebase.firestore.Query.Direction.DESCENDING)
+                .addSnapshotListener { snap, error ->
+                    if (error != null || snap == null) return@addSnapshotListener
+                    highlightStories = snap.documents.map { doc ->
+                        Story(
+                            id = doc.id,
+                            userId = userId,
+                            username = profile.username,
+                            avatarUrl = profile.avatarUrl,
+                            mediaUrl = doc.getString("mediaUrl").orEmpty(),
+                            videoUrl = doc.getString("videoUrl").orEmpty(),
+                            thumbnailUrl = doc.getString("thumbnailUrl").orEmpty(),
+                            type = doc.getString("type") ?: "photo",
+                            caption = doc.getString("caption").orEmpty(),
+                            createdAt = doc.getLong("createdAt") ?: 0L,
+                            expiresAt = doc.getLong("expiresAt") ?: 0L,
+                            isPrivate = doc.getBoolean("isPrivate") ?: false,
+                            storageKey = doc.getString("storageKey").orEmpty(),
+                            highlighted = true,
+                            overlays = com.vivid.app.presentation.stories.parseStoryOverlays(doc)
+                        )
+                    }
+                }
+            onDispose { registration.remove() }
+        }
+    }
+
     val visiblePosts = photoPosts.filter {
         !it.archived && (it.visibility != com.vivid.app.domain.model.PostVisibility.FRIENDS.value ||
             isOwnProfile || profile.isFollowedByCurrentUser)
@@ -603,6 +645,51 @@ fun ProfileScreen(
             if (isOwnProfile && isProfileLoaded && profile.pinnedContent.isNotEmpty()) {
                 item(span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }) {
                     TextButton(onClick = { showPins = true }) { Text(stringResource(R.string.profile_manage_pins)) }
+                }
+            }
+
+            // ── Destacadas permanentes ──
+            if (isOwnProfile && highlightStories.isNotEmpty()) {
+                item(span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }) {
+                    Column {
+                        Text(
+                            "Destacadas",
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                            modifier = Modifier.padding(horizontal = VividSpace.m)
+                        )
+                        androidx.compose.foundation.lazy.LazyRow(
+                            horizontalArrangement = Arrangement.spacedBy(VividSpace.s),
+                            contentPadding = PaddingValues(horizontal = VividSpace.m, vertical = VividSpace.xs)
+                        ) {
+                            highlightStories.forEach { story ->
+                                item(key = story.id) {
+                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(68.dp)
+                                            .clip(CircleShape)
+                                            .border(2.dp, MaterialTheme.colorScheme.primary, CircleShape)
+                                            .clickable { onOpenHighlightStory(story.id) }
+                                    ) {
+                                        VividAsyncImage(
+                                            model = story.thumbnailUrl.ifBlank { story.mediaUrl },
+                                            contentDescription = null,
+                                            modifier = Modifier.fillMaxSize(),
+                                            cacheKey = "highlight/${story.id}"
+                                        )
+                                    }
+                                    if (story.caption.isNotBlank()) {
+                                        Text(
+                                            story.caption.take(14),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            maxLines = 1
+                                        )
+                                    }
+                                }
+                                }
+                            }
+                        }
+                    }
                 }
             }
 

@@ -89,7 +89,12 @@ class VividDatabaseMigrationsTest {
     @Test
     fun `ALL_MIGRATIONS covers every step up to VERSION`() {
         assertEquals(VividDatabase.VERSION - 1, VividDatabase.ALL_MIGRATIONS.size)
-        assertEquals(10, VividDatabase.VERSION)
+        assertEquals(11, VividDatabase.VERSION)
+    }
+
+    @Test fun `MIGRATION_10_11 adds archived flag`() {
+        assertEquals(10, VividDatabase.MIGRATION_10_11.startVersion)
+        assertEquals(11, VividDatabase.MIGRATION_10_11.endVersion)
     }
 
     @Test fun `MIGRATION_9_10 adds alternative text`() {
