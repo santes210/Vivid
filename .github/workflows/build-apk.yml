@@ -113,11 +113,11 @@ jobs:
         run: |
           yes | sdkmanager --licenses >/dev/null || true
 
-          # API 36: compileSdk/targetSdk del proyecto (obligatorio en Google Play
-          # para toda actualización a partir del 31 de agosto de 2026).
+          # compileSdk 37.1 (Compose 2026.12/Coil 3.7 lo exigen >=37.1);
+          # targetSdk 36 se mantiene (mínimo de Play desde ago-2026).
           sdkmanager \
-            "platforms;android-37.0" \
-            "build-tools;36.0.0" \
+            "platforms;android-37.1" \
+            "build-tools;37.0.0" \
             "platform-tools"
 
       - name: Setup Gradle cache

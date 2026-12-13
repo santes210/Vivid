@@ -87,10 +87,11 @@ jobs:
         shell: bash
         run: |
           yes | sdkmanager --licenses >/dev/null || true
-          # API 36: compileSdk/targetSdk del proyecto (AGP 8.13 + Gradle 8.13).
+          # compileSdk 37.1 (Compose 2026.12/Coil 3.7 lo exigen >=37.1);
+          # targetSdk sigue en 36 hasta la QA de Android 17.
           sdkmanager \
-            "platforms;android-37.0" \
-            "build-tools;36.0.0" \
+            "platforms;android-37.1" \
+            "build-tools;37.0.0" \
             "platform-tools"
 
       - name: Setup Gradle cache

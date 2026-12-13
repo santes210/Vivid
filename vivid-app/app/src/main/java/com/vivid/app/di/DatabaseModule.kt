@@ -33,7 +33,9 @@ object DatabaseModule {
             // Downgrade (installing an older APK over a newer schema) still
             // wipes local cache — there is no safe reverse migration. Forward
             // upgrades MUST go through ALL_MIGRATIONS so chat history survives.
-            .fallbackToDestructiveMigrationOnDowngrade()
+            // Room 2.8: la sobrecarga sin args está deprecada; false conserva
+            // exactamente la semántica anterior (solo tablas gestionadas).
+            .fallbackToDestructiveMigrationOnDowngrade(false)
             .build()
     }
 

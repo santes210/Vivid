@@ -169,11 +169,12 @@ android {
     // desde el 31 de agosto de 2026. Se conserva para aislar los cambios de
     // comportamiento en runtime de Android 17 hasta completar su QA.
     //
-    // Ola 2 (modernización): Compose 1.12 compila contra API 37. AGP 9.1.1
-    // soporta esa API con Gradle 9.3.1 y JDK 17.
-    compileSdk = 37
-    // AGP 9.1.1 usa 36.0.0 como Build Tools por defecto también para API 37.
-    buildToolsVersion = "36.0.0"
+    // Ola 2 (modernización): Compose 2026.12/Coil 3.7 exigen compileSdk
+    // 37.1+ (checkAarMetadata lo verifica y rompía el build con 37.0).
+    // AGP 9.5.3 + Gradle 9.9.4. Esto NO cambia targetSdk: el runtime sigue
+    // en 36 hasta completar la QA de Android 17.
+    compileSdk = 37.1
+    buildToolsVersion = "37.0.0"
 
     defaultConfig {
         applicationId = "com.vivid.app"
@@ -266,10 +267,9 @@ android {
         checkReleaseBuilds = true
         // Los warnings siguen siendo warnings: solo los errores rompen el build.
         warningsAsErrors = false
-        // Reportes legibles (los sube el workflow cuando el build falla).
-        htmlReport = true
-        xmlReport = true
-        sarifReport = false
+        // AGP 9.5: los setters htmlReport/xmlReport/sarifReport están
+        // deprecados (los reportes se generan siempre; el workflow los
+        // recoge como artefactos). No se configuran aquí.
         // Válvula de escape para una release urgente:
         //   ./gradlew assembleRelease -PvividLintLenient=true
         // o VIVID_LINT_LENIENT=true en el entorno. No usar en CI: es para
@@ -297,8 +297,9 @@ kotlin {
             "-opt-in=androidx.compose.material3.ExperimentalMaterial3ExpressiveApi",
             // Transiciones de elemento compartido (grid → detalle,
             // avatar → perfil): ui/motion/VividSharedTransition.kt.
-            "-opt-in=androidx.compose.animation.ExperimentalSharedTransitionApi",
-            "-opt-in=androidx.media3.common.util.UnstableApi"
+            "-opt-in=androidx.compose.animation.ExperimentalSharedTransitionApi"
+            // Media3 UnstableApi ya no es un opt-in marker en 1.11+ (warning
+            // en CI): la anotación sigue existiendo, sin exigir opt-in.
         )
     }
 }
