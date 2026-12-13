@@ -121,8 +121,10 @@ fun ChatScreen(
     var stickerCategory by remember { mutableStateOf("Recientes") }
     var recentStickers by remember { mutableStateOf(loadRecentStickers(context)) }
     var groupParticipantCount by remember(chatId) { mutableIntStateOf(0) }
+    var replyTarget by remember(chatId) { mutableStateOf<Message?>(null) }
     val sendStickerAndRemember = { emoji: String ->
-        viewModel.sendStickerMessage(chatId, receiverId, emoji)
+        viewModel.sendStickerMessage(chatId, receiverId, emoji, replyTarget)
+        replyTarget = null
         val updated = (listOf(emoji) + recentStickers.filter { it != emoji }).take(18)
         recentStickers = updated
         saveRecentStickers(context, updated)
@@ -141,6 +143,12 @@ fun ChatScreen(
     var groupParticipantNames by remember(chatId) { mutableStateOf<Map<String, String>>(emptyMap()) }
     var groupParticipantAvatars by remember(chatId) { mutableStateOf<Map<String, String>>(emptyMap()) }
     var groupCreatedBy by remember(chatId) { mutableStateOf("") }
+    // Reenvío y búsqueda en la conversación.
+    var showForwardDialog by remember { mutableStateOf(false) }
+    var forwardSource by remember { mutableStateOf<Message?>(null) }
+    var forwardCandidates by remember { mutableStateOf<List<Pair<String, String>>>(emptyList()) }
+    var showSearchDialog by remember { mutableStateOf(false) }
+    var searchQueryInput by remember { mutableStateOf("") }
     var pinnedMessageId by remember(chatId) { mutableStateOf<String?>(null) }
     DisposableEffect(chatId) {
         val registration = com.google.firebase.firestore.FirebaseFirestore.getInstance()
@@ -182,7 +190,10 @@ fun ChatScreen(
     val imagePicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
     ) { uri: Uri? ->
-        if (uri != null) viewModel.sendImage(chatId, receiverId, uri)
+        if (uri != null) {
+            viewModel.sendImage(chatId, receiverId, uri, replyTarget)
+            replyTarget = null
+        }
     }
 
     val permissionLauncher = rememberLauncherForActivityResult(
@@ -232,6 +243,30 @@ fun ChatScreen(
                     userDoc.getString("username").orEmpty(),
                     userDoc.getString("displayName").orEmpty()
                 )
+            }
+        }
+    }
+
+    // Chats destino para reenviar (excluye el actual).
+    LaunchedEffect(showForwardDialog, currentUserId) {
+        if (showForwardDialog && currentUserId.isNotBlank()) {
+            val docs = runCatching {
+                FirebaseFirestore.getInstance()
+                    .collection("chats")
+                    .whereArrayContains("participants", currentUserId)
+                    .limit(30).get().await().documents
+            }.getOrDefault(emptyList())
+            forwardCandidates = docs.mapNotNull { doc ->
+                if (doc.id == chatId) return@mapNotNull null
+                val groupName = doc.getString("groupName").orEmpty()
+                val participants = (doc.get("participants") as? List<*>)
+                    ?.mapNotNull { it as? String }.orEmpty()
+                val otherId = participants.firstOrNull { it != currentUserId }
+                val names = doc.get("participantNames") as? Map<*, *>
+                val name = groupName.ifBlank {
+                    (names?.get(otherId) as? String) ?: "Usuario"
+                }
+                doc.id to name
             }
         }
     }
@@ -312,6 +347,12 @@ fun ChatScreen(
                     }
                 },
                 actions = {
+                    IconButton(onClick = {
+                        searchQueryInput = ""
+                        showSearchDialog = true
+                    }) {
+                        Icon(Icons.Default.Search, contentDescription = "Buscar en la conversación")
+                    }
                     Box {
                         IconButton(onClick = { showMenu = true }) {
                             Icon(Icons.Default.MoreVert, contentDescription = "Opciones")
@@ -626,11 +667,44 @@ fun ChatScreen(
                                 val file = viewModel.stopVoiceRecording(cancel = false)
                                 if (file != null) {
                                     val dur = recDuration.coerceAtLeast(900L)
-                                    viewModel.sendVoice(chatId, receiverId, file, dur)
+                                    viewModel.sendVoice(chatId, receiverId, file, dur, replyTarget)
+                                    replyTarget = null
                                 }
                             }
                         )
                     } else {
+                        if (replyTarget != null) {
+                            Surface(
+                                color = MaterialTheme.colorScheme.secondaryContainer,
+                                contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                                shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = VividSpace.s, vertical = VividSpace.xxs),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(Icons.Filled.Reply, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(VividSpace.xxs))
+                                    Column(Modifier.weight(1f)) {
+                                        Text(
+                                            replyTarget!!.senderName.ifBlank { "Respondiendo a" },
+                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                            maxLines = 1
+                                        )
+                                        Text(
+                                            replyPreviewOf(replyTarget!!),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    IconButton(onClick = { replyTarget = null }) {
+                                        Icon(Icons.Default.Close, contentDescription = "Cancelar respuesta")
+                                    }
+                                }
+                            }
+                        }
                         // ── Composer tipo dock: anclado al borde inferior, sin sombras ──
                         Surface(
                             color = MaterialTheme.colorScheme.surfaceContainer,
@@ -682,8 +756,9 @@ fun ChatScreen(
                                         onClick = {
                                             val text = messageText
                                             if (text.isNotBlank()) {
-                                                viewModel.sendMessage(chatId, text, receiverId) {
+                                                viewModel.sendMessage(chatId, text, receiverId, replyTarget) {
                                                     if (messageText == text) messageText = ""
+                                                    replyTarget = null
                                                 }
                                             }
                                         },
@@ -812,6 +887,29 @@ fun ChatScreen(
                     leadingContent = { Icon(Icons.Filled.PushPin, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
                     modifier = Modifier.clip(VividExpressiveShapes.SmallCard).clickable {
                         viewModel.setPinnedMessage(chatId, if (pinnedMessageId == message.id) null else message.id)
+                        selectedMessageForOptions = null
+                        activeReactionMessageId = null
+                    },
+                    colors = ListItemDefaults.colors(containerColor = Color.Transparent)
+                )
+                ListItem(
+                    headlineContent = { Text("Responder") },
+                    supportingContent = { Text(replyPreviewOf(message), maxLines = 1) },
+                    leadingContent = { Icon(Icons.Filled.Reply, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
+                    modifier = Modifier.clip(VividExpressiveShapes.SmallCard).clickable {
+                        replyTarget = message
+                        selectedMessageForOptions = null
+                        activeReactionMessageId = null
+                    },
+                    colors = ListItemDefaults.colors(containerColor = Color.Transparent)
+                )
+                ListItem(
+                    headlineContent = { Text("Reenviar") },
+                    supportingContent = { Text("Enviar copia a otro chat", maxLines = 1) },
+                    leadingContent = { Icon(Icons.Filled.Forward, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
+                    modifier = Modifier.clip(VividExpressiveShapes.SmallCard).clickable {
+                        forwardSource = message
+                        showForwardDialog = true
                         selectedMessageForOptions = null
                         activeReactionMessageId = null
                     },
@@ -1164,6 +1262,142 @@ fun ChatScreen(
         )
     }
 
+    if (showForwardDialog) {
+        AlertDialog(
+            onDismissRequest = { showForwardDialog = false },
+            title = { Text("Reenviar a…") },
+            text = {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 380.dp)
+                        .verticalScroll(rememberScrollState())
+                ) {
+                    if (forwardCandidates.isEmpty()) {
+                        Text(
+                            "No tienes otras conversaciones.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    forwardCandidates.forEach { (targetChatId, targetName) ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(VividExpressiveShapes.SmallCard)
+                                .clickable {
+                                    forwardSource?.let { src ->
+                                        viewModel.forwardMessage(targetChatId, src)
+                                    }
+                                    showForwardDialog = false
+                                    android.widget.Toast.makeText(
+                                        context, "Mensaje reenviado", android.widget.Toast.LENGTH_SHORT
+                                    ).show()
+                                }
+                                .padding(vertical = VividSpace.xs),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                if (targetChatId.startsWith("group_")) Icons.Filled.Group else Icons.Filled.Person,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(Modifier.width(VividSpace.xs))
+                            Text(targetName, style = MaterialTheme.typography.bodyLarge)
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showForwardDialog = false }) {
+                    Text(stringResource(R.string.action_cancel))
+                }
+            }
+        )
+    }
+
+    if (showSearchDialog) {
+        val query = searchQueryInput.trim()
+        val results = if (query.isEmpty()) {
+            emptyList()
+        } else {
+            messages.filter { msg ->
+                val haystack = msg.text + " " + msg.pollQuestion + " " + replyPreviewOf(msg)
+                haystack.contains(query, ignoreCase = true)
+            }.reversed().take(20)
+        }
+        AlertDialog(
+            onDismissRequest = { showSearchDialog = false },
+            title = { Text("Buscar en la conversación") },
+            text = {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    OutlinedTextField(
+                        value = searchQueryInput,
+                        onValueChange = { searchQueryInput = it },
+                        label = { Text("Texto a buscar") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Spacer(Modifier.height(VividSpace.xs))
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 340.dp)
+                            .verticalScroll(rememberScrollState())
+                    ) {
+                        if (query.isNotEmpty() && results.isEmpty()) {
+                            Text(
+                                "Sin resultados para \u201c$query\u201d.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        results.forEach { result ->
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(VividExpressiveShapes.SmallCard)
+                                    .clickable {
+                                        val reversedIndex = messages.reversed()
+                                            .indexOfFirst { it.id == result.id }
+                                        if (reversedIndex >= 0) {
+                                            scope.launch {
+                                                listState.animateScrollToItem(
+                                                    reversedIndex + if (isOtherTyping) 1 else 0
+                                                )
+                                            }
+                                        }
+                                        showSearchDialog = false
+                                    }
+                                    .padding(vertical = VividSpace.xxs)
+                            ) {
+                                val who = if (result.senderId == currentUserId) "Tú"
+                                else result.senderName.ifBlank { otherUserName }
+                                Text(
+                                    "$who · ${SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(result.timestamp))}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Text(
+                                    replyPreviewOf(result),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showSearchDialog = false }) {
+                    Text(stringResource(R.string.action_close))
+                }
+            }
+        )
+    }
+
     if (showTtlDialog) {
         AlertDialog(
             onDismissRequest = { showTtlDialog = false },
@@ -1247,8 +1481,10 @@ fun ChatScreen(
                     onClick = {
                         viewModel.sendPollMessage(
                             chatId, receiverId,
-                            pollQuestionInput.trim(), pollOptionAInput.trim(), pollOptionBInput.trim()
+                            pollQuestionInput.trim(), pollOptionAInput.trim(), pollOptionBInput.trim(),
+                            replyTo = replyTarget
                         )
+                        replyTarget = null
                         showPollDialog = false
                     }
                 ) { Text("Enviar encuesta") }

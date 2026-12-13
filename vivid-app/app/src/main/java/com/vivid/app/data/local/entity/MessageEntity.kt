@@ -25,5 +25,8 @@ data class MessageEntity(
     val pollQuestion: String = "",
     val pollOptionA: String = "",
     val pollOptionB: String = "",
-    val senderName: String = ""
+    val senderName: String = "",
+    val replyToId: String = "",
+    val replyPreview: String = "",
+    val replySenderName: String = ""
 )

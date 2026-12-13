@@ -29,7 +29,7 @@ import com.vivid.app.data.local.entity.UserEntity
         ReelEntity::class,
         HashtagEntity::class
     ],
-    version = 12,
+    version = 13,
     // Exportar el esquema JSON en cada build (app/schemas/) permite validar
     // migraciones con MigrationTestHelper y detectar cambios accidentales
     // de esquema ANTES de que un usuario con datos viejos sufra un crash.
@@ -45,7 +45,7 @@ abstract class VividDatabase : RoomDatabase() {
     abstract fun hashtagDao(): HashtagDao
 
     companion object {
-        const val VERSION = 12
+        const val VERSION = 13
         const val NAME = "vivid_database"
 
         val MIGRATION_1_2 = object : Migration(1, 2) {
@@ -216,6 +216,18 @@ abstract class VividDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * v12 → v13: respuestas citadas en mensajes.
+         * - messages: replyToId, replyPreview, replySenderName.
+         */
+        val MIGRATION_12_13 = object : Migration(12, 13) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE messages ADD COLUMN replyToId TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE messages ADD COLUMN replyPreview TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE messages ADD COLUMN replySenderName TEXT NOT NULL DEFAULT ''")
+            }
+        }
+
         /** Contiguous 1 → VERSION chain. Used by Hilt and by migration tests. */
         val ALL_MIGRATIONS: Array<Migration> = arrayOf(
             MIGRATION_1_2,
@@ -228,7 +240,8 @@ abstract class VividDatabase : RoomDatabase() {
             MIGRATION_8_9,
             MIGRATION_9_10,
             MIGRATION_10_11,
-            MIGRATION_11_12
+            MIGRATION_11_12,
+            MIGRATION_12_13
         )
     }
 }

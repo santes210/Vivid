@@ -41,7 +41,10 @@ data class ImageUpload(
     val progress: Int = 0,
     val error: String? = null,
     val uri: Uri? = null,
-    val uploadedUrl: String = ""
+    val uploadedUrl: String = "",
+    val replyToId: String = "",
+    val replyPreview: String = "",
+    val replySenderName: String = ""
 ) {
     enum class Phase {
         COMPRESSING,
@@ -58,8 +61,23 @@ data class VoiceUpload(
     val error: String? = null,
     val durationMs: Long = 0L,
     val localFilePath: String? = null,
-    val uploadedUrl: String = ""
+    val uploadedUrl: String = "",
+    val replyToId: String = "",
+    val replyPreview: String = "",
+    val replySenderName: String = ""
 )
+
+/** Resumen visible de un mensaje citado (para la cita y el adjunto del composer). */
+internal fun replyPreviewOf(message: Message): String = when (message.type) {
+    "image" -> "📷 Imagen"
+    "voice" -> "🎤 Nota de voz"
+    "poll" -> "📊 " + message.pollQuestion.ifBlank { message.text }
+    "sticker" -> message.text
+    else -> message.text
+}.take(120)
+
+internal fun replySenderLabelOf(message: Message): String =
+    message.senderName.ifBlank { "Mensaje" }
 
 @HiltViewModel
 class ChatViewModel @Inject constructor(
@@ -418,6 +436,7 @@ class ChatViewModel @Inject constructor(
         chatId: String,
         text: String,
         receiverId: String,
+        replyTo: Message? = null,
         onSent: () -> Unit = {}
     ) {
         if (_textSendPhase.value == TextSendPhase.SENDING || text.isBlank()) return
@@ -432,10 +451,15 @@ class ChatViewModel @Inject constructor(
         viewModelScope.launch {
             try {
                 check(currentUserId == sender) { "La sesión cambió" }
+                val rId = replyTo?.id.orEmpty()
+                val rPrev = replyTo?.let { replyPreviewOf(it) }.orEmpty()
+                val rFrom = replyTo?.senderName.orEmpty()
                 if (isGroupChat) {
-                    chatRepository.sendGroupMessage(chatId, text.trim(), messageId = operationId)
+                    chatRepository.sendGroupMessage(chatId, text.trim(), messageId = operationId,
+                        replyToId = rId, replyPreview = rPrev, replySenderName = rFrom)
                 } else {
-                    chatRepository.sendMessage(chatId, text.trim(), receiverId, messageId = operationId)
+                    chatRepository.sendMessage(chatId, text.trim(), receiverId, messageId = operationId,
+                        replyToId = rId, replyPreview = rPrev, replySenderName = rFrom)
                 }
                 drafts.clearIfAcknowledged(sender, chatId, operationId)
                 _textSendPhase.value = TextSendPhase.SENT
@@ -504,7 +528,8 @@ class ChatViewModel @Inject constructor(
     fun sendImage(
         chatId: String,
         receiverId: String,
-        uri: Uri
+        uri: Uri,
+        replyTo: Message? = null
     ) {
         if (
             (receiverId.isBlank() && !chatId.startsWith("group_")) ||
@@ -516,7 +541,10 @@ class ChatViewModel @Inject constructor(
 
         val upload = ImageUpload(
             localId = UUID.randomUUID().toString(),
-            uri = uri
+            uri = uri,
+            replyToId = replyTo?.id.orEmpty(),
+            replyPreview = replyTo?.let { replyPreviewOf(it) }.orEmpty(),
+            replySenderName = replyTo?.senderName.orEmpty()
         )
 
         _imageUploads.value = _imageUploads.value + upload
@@ -567,10 +595,10 @@ class ChatViewModel @Inject constructor(
                 if (upload.uploadedUrl.isNotBlank()) {
                     if (chatId.startsWith("group_")) {
                         chatRepository.sendGroupImageMessage(chatId, upload.uploadedUrl,
-                            "chat_images/$chatId/${upload.localId}.jpg", messageId = upload.localId)
+                            "chat_images/$chatId/${upload.localId}.jpg", messageId = upload.localId, replyToId = upload.replyToId, replyPreview = upload.replyPreview, replySenderName = upload.replySenderName)
                     } else {
                         chatRepository.sendImageMessage(chatId, receiverId, upload.uploadedUrl,
-                            "chat_images/$chatId/${upload.localId}.jpg", messageId = upload.localId)
+                            "chat_images/$chatId/${upload.localId}.jpg", messageId = upload.localId, replyToId = upload.replyToId, replyPreview = upload.replyPreview, replySenderName = upload.replySenderName)
                     }
                     updateUpload(upload.localId) { it.copy(phase = ImageUpload.Phase.DONE, progress = 100) }
                     delay(1500)
@@ -627,7 +655,7 @@ class ChatViewModel @Inject constructor(
 
                 if (chatId.startsWith("group_")) {
                     chatRepository.sendGroupImageMessage(
-                        chatId, imageUrl, key, messageId = upload.localId
+                        chatId, imageUrl, key, messageId = upload.localId, replyToId = upload.replyToId, replyPreview = upload.replyPreview, replySenderName = upload.replySenderName
                     )
                 } else {
                     chatRepository.sendImageMessage(
@@ -635,7 +663,7 @@ class ChatViewModel @Inject constructor(
                         receiverId,
                         imageUrl,
                         key,
-                        messageId = upload.localId
+                        messageId = upload.localId, replyToId = upload.replyToId, replyPreview = upload.replyPreview, replySenderName = upload.replySenderName
                     )
                 }
 
@@ -743,7 +771,8 @@ class ChatViewModel @Inject constructor(
         chatId: String,
         receiverId: String,
         file: File,
-        durationMs: Long
+        durationMs: Long,
+        replyTo: Message? = null
     ) {
         if (
             (receiverId.isBlank() && !chatId.startsWith("group_")) ||
@@ -762,7 +791,10 @@ class ChatViewModel @Inject constructor(
             localId = UUID.randomUUID().toString(),
             progress = 5,
             durationMs = durationMs,
-            localFilePath = file.absolutePath
+            localFilePath = file.absolutePath,
+            replyToId = replyTo?.id.orEmpty(),
+            replyPreview = replyTo?.let { replyPreviewOf(it) }.orEmpty(),
+            replySenderName = replyTo?.senderName.orEmpty()
         )
 
         _voiceUploads.value = _voiceUploads.value + upload
@@ -783,11 +815,11 @@ class ChatViewModel @Inject constructor(
                     if (chatId.startsWith("group_")) {
                         chatRepository.sendGroupVoiceMessage(chatId, upload.uploadedUrl,
                             "chat_voice/$chatId/${upload.localId}.m4a", upload.durationMs,
-                            messageId = upload.localId)
+                            messageId = upload.localId, replyToId = upload.replyToId, replyPreview = upload.replyPreview, replySenderName = upload.replySenderName)
                     } else {
                         chatRepository.sendVoiceMessage(chatId, receiverId, upload.uploadedUrl,
                             "chat_voice/$chatId/${upload.localId}.m4a", upload.durationMs,
-                            messageId = upload.localId)
+                            messageId = upload.localId, replyToId = upload.replyToId, replyPreview = upload.replyPreview, replySenderName = upload.replySenderName)
                     }
                     _voiceUploads.value = _voiceUploads.value.map {
                         if (it.localId == upload.localId) it.copy(phase = ImageUpload.Phase.DONE, progress = 100) else it
@@ -828,7 +860,7 @@ class ChatViewModel @Inject constructor(
 
                 if (chatId.startsWith("group_")) {
                     chatRepository.sendGroupVoiceMessage(
-                        chatId, voiceUrl, key, upload.durationMs, messageId = upload.localId
+                        chatId, voiceUrl, key, upload.durationMs, messageId = upload.localId, replyToId = upload.replyToId, replyPreview = upload.replyPreview, replySenderName = upload.replySenderName
                     )
                 } else {
                     chatRepository.sendVoiceMessage(
@@ -837,7 +869,7 @@ class ChatViewModel @Inject constructor(
                         voiceUrl,
                         key,
                         upload.durationMs,
-                        messageId = upload.localId
+                        messageId = upload.localId, replyToId = upload.replyToId, replyPreview = upload.replyPreview, replySenderName = upload.replySenderName
                     )
                 }
 
@@ -1151,20 +1183,39 @@ class ChatViewModel @Inject constructor(
     }
 
     /** Envía una encuesta de chat (pregunta + 2 opciones) en DM o grupo. */
-    fun sendPollMessage(chatId: String, receiverId: String, question: String, optionA: String, optionB: String) {
+    fun sendPollMessage(chatId: String, receiverId: String, question: String, optionA: String, optionB: String, replyTo: Message? = null) {
         viewModelScope.launch {
             runCatching {
-                chatRepository.sendPollMessage(chatId, receiverId, question, optionA, optionB)
+                chatRepository.sendPollMessage(chatId, receiverId, question, optionA, optionB,
+                    replyToId = replyTo?.id.orEmpty(),
+                    replyPreview = replyTo?.let { replyPreviewOf(it) }.orEmpty(),
+                    replySenderName = replyTo?.senderName.orEmpty())
             }.onFailure { showError(it.message ?: "No se pudo enviar la encuesta") }
         }
     }
 
     /** Envía un sticker (emoji grande) en DM o grupo. */
-    fun sendStickerMessage(chatId: String, receiverId: String, emoji: String) {
+    fun sendStickerMessage(chatId: String, receiverId: String, emoji: String, replyTo: Message? = null) {
         viewModelScope.launch {
             runCatching {
-                chatRepository.sendStickerMessage(chatId, receiverId, emoji)
+                chatRepository.sendStickerMessage(chatId, receiverId, emoji,
+                    replyToId = replyTo?.id.orEmpty(),
+                    replyPreview = replyTo?.let { replyPreviewOf(it) }.orEmpty(),
+                    replySenderName = replyTo?.senderName.orEmpty())
             }.onFailure { showError(it.message ?: "No se pudo enviar el sticker") }
+        }
+    }
+
+    /** Reenvía una copia del mensaje a otro chat (DM resuelve su receptor del id). */
+    fun forwardMessage(targetChatId: String, source: Message) {
+        val targetReceiver = if (targetChatId.startsWith("group_")) {
+            ""
+        } else {
+            targetChatId.split("_").firstOrNull { it != currentUserId }.orEmpty()
+        }
+        viewModelScope.launch {
+            runCatching { chatRepository.forwardMessage(targetChatId, targetReceiver, source) }
+                .onFailure { showError(it.message ?: "No se pudo reenviar el mensaje") }
         }
     }
 

@@ -25,6 +25,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import com.vivid.app.R
@@ -200,6 +203,38 @@ fun MessageBubble(
             Box(contentAlignment = Alignment.BottomEnd) {
                 Surface(shape = bubbleShape, color = bubbleColor, tonalElevation = 0.dp, shadowElevation = 0.dp, modifier = Modifier.widthIn(max = 280.dp).pointerInput(message.id) { detectTapGestures(onLongPress = { onLongPress() }, onDoubleTap = { onDoubleTap() }) }) {
                     Box(modifier = Modifier.padding(horizontal = if (message.type == "image") 4.dp else 14.dp, vertical = if (message.type == "image" || message.type == "voice") 8.dp else 9.dp)) {
+                      Column {
+                        // Cita del mensaje al que responde (reply).
+                        if (message.replyToId.isNotBlank()) {
+                            Surface(
+                                shape = VividExpressiveShapes.SmallCard,
+                                color = if (isMine) MaterialTheme.colorScheme.secondaryContainer
+                                else MaterialTheme.colorScheme.primaryContainer,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = VividSpace.xs, vertical = VividSpace.xxs),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(Icons.Filled.Reply, contentDescription = null, modifier = Modifier.size(14.dp))
+                                    Spacer(Modifier.width(VividSpace.xxs))
+                                    Column {
+                                        Text(
+                                            message.replySenderName.ifBlank { "Mensaje citado" },
+                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                            maxLines = 1
+                                        )
+                                        Text(
+                                            message.replyPreview,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                            }
+                            Spacer(Modifier.height(6.dp))
+                        }
                         when (message.type) {
                             "image" -> ImageMessageContent(message = message, isMine = isMine, onImageClick = onImageClick, onResignImage = onResignImage, onLongPress = onLongPress, onDoubleTap = onDoubleTap)
                             "voice" -> VoiceMessageContent(message = message, isMine = isMine, onResignVoice = onResignVoice, playbackAllowed = !pauseMedia)
@@ -207,7 +242,8 @@ fun MessageBubble(
                                 Text(
                                     text = message.text,
                                     fontSize = 72.sp,
-                                    lineHeight = 80.sp
+                                    lineHeight = 80.sp,
+                                    modifier = Modifier.semantics { contentDescription = "Sticker" }
                                 )
                                 Spacer(Modifier.height(3.dp))
                                 MessageMetaRow(message = message, isMine = isMine)
@@ -243,6 +279,7 @@ fun MessageBubble(
                                 MessageMetaRow(message = message, isMine = isMine)
                             }
                         }
+                      }
                     }
                 }
                 if (message.reaction.isNotBlank()) {

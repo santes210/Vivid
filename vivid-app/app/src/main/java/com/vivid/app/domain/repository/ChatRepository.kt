@@ -162,7 +162,10 @@ class ChatRepository @Inject constructor(
                     pollQuestion = entity.pollQuestion,
                     pollOptionA = entity.pollOptionA,
                     pollOptionB = entity.pollOptionB,
-                    senderName = entity.senderName
+                    senderName = entity.senderName,
+                    replyToId = entity.replyToId,
+                    replyPreview = entity.replyPreview,
+                    replySenderName = entity.replySenderName
                 )
             }.filterNot { it.isExpired() }.sortedBy { it.timestamp }
         }
@@ -213,7 +216,10 @@ class ChatRepository @Inject constructor(
         pollQuestion = doc.getString("pollQuestion").orEmpty(),
         pollOptionA = doc.getString("pollOptionA").orEmpty(),
         pollOptionB = doc.getString("pollOptionB").orEmpty(),
-        senderName = doc.getString("senderName").orEmpty()
+        senderName = doc.getString("senderName").orEmpty(),
+        replyToId = doc.getString("replyToId").orEmpty(),
+        replyPreview = doc.getString("replyPreview").orEmpty(),
+        replySenderName = doc.getString("replySenderName").orEmpty()
     )
 
     private fun Message.toEntity(chatId: String): MessageEntity =
@@ -238,7 +244,10 @@ class ChatRepository @Inject constructor(
             pollQuestion = pollQuestion,
             pollOptionA = pollOptionA,
             pollOptionB = pollOptionB,
-            senderName = senderName
+            senderName = senderName,
+            replyToId = replyToId,
+            replyPreview = replyPreview,
+            replySenderName = replySenderName
         )
 
     private fun persistMessage(chatId: String, msg: Message) {
@@ -291,7 +300,10 @@ class ChatRepository @Inject constructor(
         text: String,
         receiverId: String,
         replyToStoryId: String = "",
-        messageId: String = java.util.UUID.randomUUID().toString()
+        messageId: String = java.util.UUID.randomUUID().toString(),
+        replyToId: String = "",
+        replyPreview: String = "",
+        replySenderName: String = ""
     ) {
         val senderId = currentUserId
         require(senderId.isNotBlank() && receiverId.isNotBlank() && text.isNotBlank()) { "Sesión o mensaje no válido" }
@@ -311,7 +323,7 @@ class ChatRepository @Inject constructor(
             replyToStoryId = replyToStoryId
         )
 
-        val messageData = mapOf(
+        val messageData = mutableMapOf<String, Any>(
             "text" to text,
             "senderId" to senderId,
             "receiverId" to receiverId,
@@ -328,6 +340,7 @@ class ChatRepository @Inject constructor(
             text
         }
 
+        messageData.putReply(replyToId, replyPreview, replySenderName)
         val created = persistOutgoingMessage(
             chatId = chatId,
             receiverId = receiverId,
@@ -348,7 +361,10 @@ class ChatRepository @Inject constructor(
         receiverId: String,
         imageUrl: String,
         imageKey: String,
-        messageId: String = java.util.UUID.randomUUID().toString()
+        messageId: String = java.util.UUID.randomUUID().toString(),
+        replyToId: String = "",
+        replyPreview: String = "",
+        replySenderName: String = ""
     ) {
         val senderId = currentUserId
 
@@ -369,7 +385,7 @@ class ChatRepository @Inject constructor(
             imageKey = imageKey
         )
 
-        val messageData = mapOf(
+        val messageData = mutableMapOf<String, Any>(
             "text" to "",
             "senderId" to senderId,
             "receiverId" to receiverId,
@@ -381,6 +397,7 @@ class ChatRepository @Inject constructor(
             "imageKey" to imageKey
         )
 
+        messageData.putReply(replyToId, replyPreview, replySenderName)
         val created = persistOutgoingMessage(
             chatId = chatId,
             receiverId = receiverId,
@@ -402,7 +419,10 @@ class ChatRepository @Inject constructor(
         voiceUrl: String,
         voiceKey: String,
         durationMs: Long,
-        messageId: String = java.util.UUID.randomUUID().toString()
+        messageId: String = java.util.UUID.randomUUID().toString(),
+        replyToId: String = "",
+        replyPreview: String = "",
+        replySenderName: String = ""
     ) {
         val senderId = currentUserId
 
@@ -424,7 +444,7 @@ class ChatRepository @Inject constructor(
             voiceDurationMs = durationMs
         )
 
-        val messageData = mapOf(
+        val messageData = mutableMapOf<String, Any>(
             "text" to "",
             "senderId" to senderId,
             "receiverId" to receiverId,
@@ -437,6 +457,7 @@ class ChatRepository @Inject constructor(
             "voiceDurationMs" to durationMs
         )
 
+        messageData.putReply(replyToId, replyPreview, replySenderName)
         val created = persistOutgoingMessage(
             chatId = chatId,
             receiverId = receiverId,
@@ -556,6 +577,19 @@ class ChatRepository @Inject constructor(
             ).await()
     }
 
+    /** Añade los campos de cita al mapa del mensaje si hay respuesta citada. */
+    private fun MutableMap<String, Any>.putReply(
+        replyToId: String,
+        replyPreview: String,
+        replySenderName: String
+    ) {
+        if (replyToId.isNotBlank()) {
+            put("replyToId", replyToId)
+            put("replyPreview", replyPreview.take(120))
+            put("replySenderName", replySenderName)
+        }
+    }
+
     /** Activa/desactiva los mensajes temporales del chat (0 = desactivado). */
     suspend fun setChatTtl(chatId: String, ttlSec: Long) {
         require(currentUserId.isNotBlank() && chatId.isNotBlank())
@@ -567,7 +601,10 @@ class ChatRepository @Inject constructor(
     suspend fun sendGroupMessage(
         chatId: String,
         text: String,
-        messageId: String = java.util.UUID.randomUUID().toString()
+        messageId: String = java.util.UUID.randomUUID().toString(),
+        replyToId: String = "",
+        replyPreview: String = "",
+        replySenderName: String = ""
     ) {
         val senderId = currentUserId
         require(senderId.isNotBlank() && text.isNotBlank()) { "Sesión o mensaje no válido" }
@@ -586,6 +623,7 @@ class ChatRepository @Inject constructor(
         )
         if ((ttlSec ?: 0L) > 0) messageData["expiresAt"] = now + ttlSec!! * 1000L
         if (senderName.isNotBlank()) messageData["senderName"] = senderName
+        messageData.putReply(replyToId, replyPreview, replySenderName)
         val created = persistOutgoingMessage(
             chatId = chatId,
             receiverId = receiverForDoc,
@@ -614,7 +652,10 @@ class ChatRepository @Inject constructor(
         chatId: String,
         imageUrl: String,
         imageKey: String,
-        messageId: String = java.util.UUID.randomUUID().toString()
+        messageId: String = java.util.UUID.randomUUID().toString(),
+        replyToId: String = "",
+        replyPreview: String = "",
+        replySenderName: String = ""
     ) {
         val senderId = currentUserId
         require(senderId.isNotBlank() && imageUrl.isNotBlank() && imageKey.isNotBlank()) { "Sesión o imagen no válida" }
@@ -634,6 +675,7 @@ class ChatRepository @Inject constructor(
         )
         if ((ttlSec ?: 0L) > 0) messageData["expiresAt"] = now + ttlSec!! * 1000L
         if (senderName.isNotBlank()) messageData["senderName"] = senderName
+        messageData.putReply(replyToId, replyPreview, replySenderName)
         val created = persistOutgoingMessage(
             chatId = chatId,
             receiverId = receiverForDoc,
@@ -664,7 +706,10 @@ class ChatRepository @Inject constructor(
         voiceUrl: String,
         voiceKey: String,
         durationMs: Long,
-        messageId: String = java.util.UUID.randomUUID().toString()
+        messageId: String = java.util.UUID.randomUUID().toString(),
+        replyToId: String = "",
+        replyPreview: String = "",
+        replySenderName: String = ""
     ) {
         val senderId = currentUserId
         require(senderId.isNotBlank() && voiceUrl.isNotBlank() && voiceKey.isNotBlank()) { "Sesión o audio no válido" }
@@ -685,6 +730,7 @@ class ChatRepository @Inject constructor(
         )
         if ((ttlSec ?: 0L) > 0) messageData["expiresAt"] = now + ttlSec!! * 1000L
         if (senderName.isNotBlank()) messageData["senderName"] = senderName
+        messageData.putReply(replyToId, replyPreview, replySenderName)
         val created = persistOutgoingMessage(
             chatId = chatId,
             receiverId = receiverForDoc,
@@ -721,7 +767,10 @@ class ChatRepository @Inject constructor(
         question: String,
         optionA: String,
         optionB: String,
-        messageId: String = java.util.UUID.randomUUID().toString()
+        messageId: String = java.util.UUID.randomUUID().toString(),
+        replyToId: String = "",
+        replyPreview: String = "",
+        replySenderName: String = ""
     ) {
         val senderId = currentUserId
         val cleanQ = question.trim().take(200)
@@ -759,6 +808,7 @@ class ChatRepository @Inject constructor(
             "pollOptionB" to cleanB
         )
         if (senderName.isNotBlank()) messageData["senderName"] = senderName
+        messageData.putReply(replyToId, replyPreview, replySenderName)
         val created = persistOutgoingMessage(
             chatId = chatId,
             receiverId = receiverForDoc,
@@ -788,7 +838,10 @@ class ChatRepository @Inject constructor(
         chatId: String,
         receiverId: String,
         emoji: String,
-        messageId: String = java.util.UUID.randomUUID().toString()
+        messageId: String = java.util.UUID.randomUUID().toString(),
+        replyToId: String = "",
+        replyPreview: String = "",
+        replySenderName: String = ""
     ) {
         val senderId = currentUserId
         require(senderId.isNotBlank() && emoji.isNotBlank()) { "Sticker no válido" }
@@ -818,6 +871,7 @@ class ChatRepository @Inject constructor(
             "replyToStoryId" to ""
         )
         if (senderName.isNotBlank()) messageData["senderName"] = senderName
+        messageData.putReply(replyToId, replyPreview, replySenderName)
         val created = persistOutgoingMessage(
             chatId = chatId,
             receiverId = receiverForDoc,
@@ -837,6 +891,46 @@ class ChatRepository @Inject constructor(
                         senderName = senderName
                     )
                 )
+            }
+        }
+    }
+
+    /**
+     * Reenvía una copia de [source] a otro chat (DM o grupo). Foto/voz reutilizan
+     * su URL/clave (si el original se borra con su medio, el reenvío dejará de
+     * cargar el adjunto: se asume en la UI avisando al usuario).
+     */
+    suspend fun forwardMessage(targetChatId: String, targetReceiverId: String, source: Message) {
+        val isGroup = targetChatId.startsWith("group_")
+        when (source.type) {
+            "image" -> {
+                require(source.imageUrl.isNotBlank())
+                if (isGroup) {
+                    sendGroupImageMessage(targetChatId, source.imageUrl, source.imageKey)
+                } else {
+                    sendImageMessage(targetChatId, targetReceiverId, source.imageUrl, source.imageKey)
+                }
+            }
+            "voice" -> {
+                require(source.voiceUrl.isNotBlank())
+                if (isGroup) {
+                    sendGroupVoiceMessage(targetChatId, source.voiceUrl, source.voiceKey, source.voiceDurationMs)
+                } else {
+                    sendVoiceMessage(targetChatId, targetReceiverId, source.voiceUrl, source.voiceKey, source.voiceDurationMs)
+                }
+            }
+            "poll" -> sendPollMessage(
+                targetChatId, targetReceiverId,
+                source.pollQuestion.ifBlank { source.text },
+                source.pollOptionA, source.pollOptionB
+            )
+            "sticker" -> sendStickerMessage(targetChatId, targetReceiverId, source.text)
+            else -> {
+                if (isGroup) {
+                    sendGroupMessage(targetChatId, source.text)
+                } else {
+                    sendMessage(targetChatId, source.text, targetReceiverId)
+                }
             }
         }
     }

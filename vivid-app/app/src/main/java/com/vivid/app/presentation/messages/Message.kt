@@ -30,7 +30,11 @@ data class Message(
     val pollOptionB: String = "",
     // Nombre visible del remitente (grupos): se escribe al enviar y viaja
     // en el doc; en DM queda vacío y la UI no lo muestra.
-    val senderName: String = ""
+    val senderName: String = "",
+    // Respuesta citada (reply): id del mensaje citado y su resumen visible.
+    val replyToId: String = "",
+    val replyPreview: String = "",
+    val replySenderName: String = ""
 ) {
 
     /** True si el mensaje temporal ya caducó a [now]. */
