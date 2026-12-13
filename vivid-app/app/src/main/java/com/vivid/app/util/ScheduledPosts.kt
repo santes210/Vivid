@@ -25,6 +25,22 @@ import java.io.File
 import java.util.UUID
 import java.util.concurrent.TimeUnit
 
+/** Combina la fecha del DatePicker (medianoche UTC) con la hora elegida, en hora local. */
+internal fun combineScheduledDateTime(dateUtcMillis: Long, hour: Int, minute: Int): Long {
+    val utc = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("UTC")).apply {
+        timeInMillis = dateUtcMillis
+    }
+    return java.util.Calendar.getInstance().apply {
+        set(java.util.Calendar.YEAR, utc.get(java.util.Calendar.YEAR))
+        set(java.util.Calendar.MONTH, utc.get(java.util.Calendar.MONTH))
+        set(java.util.Calendar.DAY_OF_MONTH, utc.get(java.util.Calendar.DAY_OF_MONTH))
+        set(java.util.Calendar.HOUR_OF_DAY, hour)
+        set(java.util.Calendar.MINUTE, minute)
+        set(java.util.Calendar.SECOND, 0)
+        set(java.util.Calendar.MILLISECOND, 0)
+    }.timeInMillis
+}
+
 /**
  * Borrador de post programado, persistido en SharedPreferences como JSON.
  * La foto (si la hay) va YA comprimida en filesDir/scheduled/ para que el

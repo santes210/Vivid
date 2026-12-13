@@ -347,6 +347,7 @@ fun PrivacidadSettingsScreen(
     var infoDialog by remember { mutableStateOf<Pair<String,String>?>(null) }
     val activityEnabled = SettingsManager.activityStatusEnabled
     val twoFA = SettingsManager.twoFactorAuthEnabled
+    val appLock = SettingsManager.appLockEnabled
     val scope = rememberCoroutineScope()
 
     LaunchedEffect(user?.uid) {
@@ -409,6 +410,28 @@ fun PrivacidadSettingsScreen(
                         onCheckedChange = { checked ->
                             SettingsManager.set2FA(context, checked)
                             scope.launch { onShowSnackbar(if (checked) "2FA activada" else "2FA desactivada") }
+                        },
+                        showDivider = true
+                    )
+                    VividSettingsSwitchItem(
+                        title = "Bloqueo de la app",
+                        subtitle = if (appLock) "Pide tu huella o PIN al abrir" else "Desactivado",
+                        icon = Icons.Default.Lock,
+                        checked = appLock,
+                        onCheckedChange = { checked ->
+                            if (checked) {
+                                val keyguard = context.getSystemService(android.content.Context.KEYGUARD_SERVICE) as android.app.KeyguardManager
+                                if (!keyguard.isDeviceSecure) {
+                                    android.widget.Toast.makeText(
+                                        context,
+                                        "Configura un PIN o huella en los ajustes del sistema primero",
+                                        android.widget.Toast.LENGTH_LONG
+                                    ).show()
+                                    return@VividSettingsSwitchItem
+                                }
+                            }
+                            SettingsManager.setAppLockEnabled(context, checked)
+                            scope.launch { onShowSnackbar(if (checked) "Bloqueo activado" else "Bloqueo desactivado") }
                         }
                     )
                 }

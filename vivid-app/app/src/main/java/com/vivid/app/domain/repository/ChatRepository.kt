@@ -185,6 +185,10 @@ class ChatRepository @Inject constructor(
         val expired = runCatching { messageDao.getExpiredMessages(chatId, now) }
             .getOrDefault(emptyList())
         expired.filter { it.senderId == currentUserId }.forEach { entity ->
+            // Primero el medio en B2 (foto/voz), luego el documento.
+            listOf(entity.imageKey, entity.voiceKey)
+                .filter { it.isNotBlank() }.distinct()
+                .forEach { key -> runCatching { storage.deleteFile(key) } }
             runCatching {
                 firestore.collection("chats").document(chatId)
                     .collection("messages").document(entity.id)

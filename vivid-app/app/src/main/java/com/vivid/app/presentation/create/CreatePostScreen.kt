@@ -935,6 +935,51 @@ fun CreatePostScreen(
                                 )
                             }
                             TextButton(onClick = {
+                                // Editar = cargar el borrador en el editor y
+                                // cancelar el programado anterior; al tocar
+                                // Programar de nuevo se guarda con la hora nueva.
+                                if (item.kind == "photo" && item.imagePath.isNotBlank()) {
+                                    // Copia ANTES de cancelar: cancelar borra el archivo.
+                                    val srcFile = java.io.File(item.imagePath)
+                                    val copyFile = java.io.File(
+                                        context.cacheDir,
+                                        "scheduled_edit_${System.currentTimeMillis()}.jpg"
+                                    )
+                                    runCatching {
+                                        srcFile.inputStream().use { input ->
+                                            copyFile.outputStream().use { output -> input.copyTo(output) }
+                                        }
+                                    }
+                                    selectedImageUri = Uri.fromFile(copyFile)
+                                    textOnly = false
+                                } else {
+                                    textOnly = true
+                                    textStyleIndex = com.vivid.app.presentation.feed.TextPostStyles.styles
+                                        .indexOfFirst { it.id == item.textStyleId }
+                                        .takeIf { it >= 0 } ?: 0
+                                }
+                                caption = item.caption
+                                altText = item.altText
+                                pollEnabled = item.pollQuestion.isNotBlank()
+                                pollQuestion = item.pollQuestion
+                                pollOptionA = item.pollOptionA
+                                pollOptionB = item.pollOptionB
+                                audience = if (item.visibility == PostVisibility.FRIENDS.value) {
+                                    PostVisibility.FRIENDS
+                                } else {
+                                    PostVisibility.PUBLIC
+                                }
+                                com.vivid.app.util.ScheduledPostScheduler.cancel(context, item.id)
+                                scheduledRefreshKey++
+                                android.widget.Toast.makeText(
+                                    context,
+                                    "Editando programado: ajusta y pulsa Programar",
+                                    android.widget.Toast.LENGTH_SHORT
+                                ).show()
+                            }) {
+                                Text("Editar")
+                            }
+                            TextButton(onClick = {
                                 com.vivid.app.util.ScheduledPostScheduler.cancel(context, item.id)
                                 scheduledRefreshKey++
                             }) {
@@ -1093,7 +1138,7 @@ fun CreatePostScreen(
             text = { TimePicker(state = timePickerState) },
             confirmButton = {
                 Button(onClick = {
-                    val millis = combineScheduledDateTime(
+                    val millis = com.vivid.app.util.combineScheduledDateTime(
                         customDateMillis,
                         timePickerState.hour,
                         timePickerState.minute
@@ -1175,23 +1220,6 @@ fun CreatePostScreen(
             }
         )
     }
-}
-
-/** Marca temporal de publicación para cada preset del diálogo de programación. */
-/** Combina la fecha del DatePicker (medianoche UTC) con la hora elegida, en hora local. */
-private fun combineScheduledDateTime(dateUtcMillis: Long, hour: Int, minute: Int): Long {
-    val utc = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("UTC")).apply {
-        timeInMillis = dateUtcMillis
-    }
-    return java.util.Calendar.getInstance().apply {
-        set(java.util.Calendar.YEAR, utc.get(java.util.Calendar.YEAR))
-        set(java.util.Calendar.MONTH, utc.get(java.util.Calendar.MONTH))
-        set(java.util.Calendar.DAY_OF_MONTH, utc.get(java.util.Calendar.DAY_OF_MONTH))
-        set(java.util.Calendar.HOUR_OF_DAY, hour)
-        set(java.util.Calendar.MINUTE, minute)
-        set(java.util.Calendar.SECOND, 0)
-        set(java.util.Calendar.MILLISECOND, 0)
-    }.timeInMillis
 }
 
 private fun scheduledPresetMillis(preset: Int): Long {
