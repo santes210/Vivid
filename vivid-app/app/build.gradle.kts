@@ -188,6 +188,12 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables { useSupportLibrary = true }
 
+        // Solo ABIs de teléfonos reales (arm64) y emuladores modernos (x86_64).
+        // ML Kit Translate no tiene variante dinámica y su .so bundled pesa
+        // ~16 MB por ABI: sin este filtro el APK universal llegaba a 96 MB
+        // llevando también x86/armeabi (47 MB de emuladores viejos/32 bits).
+        ndk { abiFilters += listOf("arm64-v8a") }
+
         // Una sola fuente de verdad para la URL del Worker. PUSH_WORKER_URL se
         // mantiene como alias para el código de notificaciones ya existente.
         buildConfigField("String", "WORKER_URL", "\"$WORKER_URL_VALUE\"")
@@ -219,6 +225,9 @@ android {
         // Los buildConfigField viven en defaultConfig: aplican a todos los
         // buildTypes sin repetirse.
         debug {
+            // El release va solo arm64 (teléfonos); el debug añade x86_64
+            // para que los emuladores de Android Studio sigan funcionando.
+            ndk { abiFilters += listOf("x86_64") }
         }
         release {
             isMinifyEnabled = true
