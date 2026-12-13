@@ -104,10 +104,16 @@ fun MusicPlayerScreen(onBack: () -> Unit) {
     LaunchedEffect(permissionGranted) {
         if (permissionGranted) {
             loadingDevice = true
-            deviceTracks = withContext(Dispatchers.IO) { loadDeviceMusicTracks(context) }
-            loadingDevice = false
+            try {
+                deviceTracks = withContext(Dispatchers.IO) { loadDeviceMusicTracks(context) }
+            } catch (_: Exception) {
+                deviceTracks = emptyList()
+            } finally {
+                loadingDevice = false
+            }
         } else {
             deviceTracks = emptyList()
+            loadingDevice = false
         }
     }
 

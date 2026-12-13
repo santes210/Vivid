@@ -42,7 +42,7 @@ data class MusicTrack(
     val title: String,
     val artist: String,
     val mood: String, // Energético, Chill, Lo-Fi, Pop, Electronic
-    val durationLabel: String, // "0:30" etc
+    val durationLabel: String, // "0:20" etc
     val assetFile: String? = null, // e.g. "music/happy.wav" inside assets
     val uri: Uri? = null // custom picked
 )
@@ -50,13 +50,13 @@ data class MusicTrack(
 object MusicCatalog {
     // Curated demo tracks — if asset not present, UI still shows them but mixing will require custom pick
     val demoTracks = listOf(
-        MusicTrack("1", "Vivid Pop Energy", "Luna Skye", "Pop", "0:29", "music/vivid_pop.mp3"),
-        MusicTrack("2", "Lo-Fi Dreams", "A. Kumo", "Lo-Fi", "1:12", "music/lofi_dreams.mp3"),
-        MusicTrack("3", "Sunset Chill", "Coastline", "Chill", "0:45", "music/sunset_chill.mp3"),
-        MusicTrack("4", "Neon Nights", "Synthwave 84", "Electronic", "0:38", "music/neon_nights.mp3"),
-        MusicTrack("5", "Happy Loop", "Joy Parade", "Pop", "0:32", "music/happy_loop.mp3"),
-        MusicTrack("6", "Calm Piano", "E. Sol", "Chill", "1:05", "music/calm_piano.mp3"),
-        MusicTrack("7", "Energetic Beat", "Rush", "Energético", "0:27", "music/energetic_beat.mp3"),
+        MusicTrack("1", "Vivid Pop Energy", "Luna Skye", "Pop", "0:20", "music/vivid_pop.mp3"),
+        MusicTrack("2", "Lo-Fi Dreams", "A. Kumo", "Lo-Fi", "0:20", "music/lofi_dreams.mp3"),
+        MusicTrack("3", "Sunset Chill", "Coastline", "Chill", "0:20", "music/sunset_chill.mp3"),
+        MusicTrack("4", "Neon Nights", "Synthwave 84", "Electronic", "0:20", "music/neon_nights.mp3"),
+        MusicTrack("5", "Happy Loop", "Joy Parade", "Pop", "0:20", "music/happy_loop.mp3"),
+        MusicTrack("6", "Calm Piano", "E. Sol", "Chill", "0:20", "music/calm_piano.mp3"),
+        MusicTrack("7", "Energetic Beat", "Rush", "Energético", "0:20", "music/energetic_beat.mp3"),
         MusicTrack("8", "Midnight Lo-Fi", "Night Owl", "Lo-Fi", "0:58", "music/midnight_lofi.mp3"),
     )
 

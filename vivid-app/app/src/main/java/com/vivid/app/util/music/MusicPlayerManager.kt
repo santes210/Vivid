@@ -17,6 +17,9 @@ import androidx.media3.session.SessionToken
 import com.vivid.app.presentation.create.MusicCatalog
 import com.vivid.app.presentation.create.MusicTrack
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
@@ -40,10 +43,30 @@ data class MusicTrackUi(
     // Ruta real del archivo (DATA de MediaStore): para enriquecer metadatos/portada.
     val dataPath: String = ""
 ) {
-    fun toMediaItem(): MediaItem =
+    /**
+     * URI realmente reproducible: los temas del APK vienen como asset://…
+     * (esquema que ExoPlayer no entiende) y se copian una vez a cacheDir
+     * para reproducirlos como archivo normal.
+     */
+    fun playableUri(context: Context?): Uri {
+        if (mediaUri.scheme != "asset" || context == null) return mediaUri
+        val assetPath = mediaUri.path?.removePrefix("/") ?: return mediaUri
+        val file = java.io.File(context.cacheDir, "music_assets/${assetPath.substringAfterLast('/')}")
+        runCatching {
+            if (!file.exists() || file.length() == 0L) {
+                file.parentFile?.mkdirs()
+                context.assets.open(assetPath).use { input ->
+                    file.outputStream().use { output -> input.copyTo(output) }
+                }
+            }
+        }
+        return if (file.exists() && file.length() > 0) Uri.fromFile(file) else mediaUri
+    }
+
+    fun toMediaItem(context: Context? = null): MediaItem =
         MediaItem.Builder()
             .setMediaId(id)
-            .setUri(mediaUri)
+            .setUri(playableUri(context))
             .setMediaMetadata(
                 MediaMetadata.Builder()
                     .setTitle(title)
@@ -161,27 +184,6 @@ private fun enrichFromFile(context: Context, track: MusicTrackUi): MusicTrackUi 
     )
 }
 
-private fun lookupContentUriByPath(context: Context, path: String): Uri? {
-    return try {
-        val collection = MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
-        context.contentResolver.query(
-            collection,
-            arrayOf(MediaStore.Audio.Media._ID),
-            "${MediaStore.Audio.Media.DATA} = ?",
-            arrayOf(path),
-            null
-        )?.use { cursor ->
-            if (cursor.moveToFirst()) {
-                Uri.withAppendedPath(collection, cursor.getLong(0).toString())
-            } else {
-                null
-            }
-        }
-    } catch (_: Exception) {
-        null
-    }
-}
-
 /**
  * Busca la música del dispositivo en TODOS los sitios razonables:
  *  1. MediaStore de cada volumen (almacenamiento primario + tarjeta SD),
@@ -296,28 +298,57 @@ suspend fun loadDeviceMusicTracks(context: Context): List<MusicTrackUi> =
                     .filter { it.isFile && it.extension.lowercase() in audioExtensions }
                     .toList()
             }.getOrDefault(emptyList())
-            for (file in files) {
-                if (byPath.containsKey(file.absolutePath)) continue
-                val contentUri = lookupContentUriByPath(context, file.absolutePath)
+            // Búsqueda por lotes en MediaStore (una query por cada 200
+            // rutas) en vez de una query por archivo.
+            val unresolved = files.filter { !byPath.containsKey(it.absolutePath) }
+            val uriByPath = mutableMapOf<String, Uri>()
+            unresolved.chunked(200).forEach { chunk ->
+                runCatching {
+                    val placeholders = chunk.joinToString(",") { "?" }
+                    context.contentResolver.query(
+                        MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
+                        arrayOf(MediaStore.Audio.Media._ID, MediaStore.Audio.Media.DATA),
+                        "${MediaStore.Audio.Media.DATA} IN ($placeholders)",
+                        chunk.map { it.absolutePath }.toTypedArray(),
+                        null
+                    )?.use { cursor ->
+                        val idCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media._ID)
+                        val dataCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DATA)
+                        while (cursor.moveToNext()) {
+                            uriByPath[cursor.getString(dataCol)] =
+                                Uri.withAppendedPath(
+                                    MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
+                                    cursor.getLong(idCol).toString()
+                                )
+                        }
+                    }
+                }
+            }
+            for (file in unresolved) {
                 byPath[file.absolutePath] = MusicTrackUi(
                     id = "file_${file.absolutePath.hashCode()}",
                     title = file.name.substringBeforeLast("."),
                     artist = "",
                     album = "",
                     durationMs = 0L,
-                    // Reproducir vía content:// (permiso de medios) cuando existe;
-                    // file:// solo si MediaStore no lo conoce.
-                    mediaUri = contentUri ?: Uri.fromFile(file),
+                    mediaUri = uriByPath[file.absolutePath] ?: Uri.fromFile(file),
                     dataPath = file.absolutePath
                 )
             }
         }
 
-        // 3) Enriquecer autor/portada desde el archivo cuando falten
-        val enriched = byPath.values.map { track ->
-            val needsArtwork = track.artworkUri == null
-            val needsMetadata = !isKnownArtist(track.artist) || track.durationMs <= 0L
-            if (needsArtwork || needsMetadata) enrichFromFile(context, track) else track
+        // 3) Enriquecer SOLO metadatos faltantes (la portada ya viene por
+        // ALBUM_ID en la mayoría) y en paralelo: abrir el retriever por cada
+        // canción en serie hacía el escaneo eterno en bibliotecas grandes.
+        val enriched = coroutineScope {
+            byPath.values.chunked(8).flatMap { chunk ->
+                chunk.map { track ->
+                    async(Dispatchers.IO) {
+                        val needsMetadata = !isKnownArtist(track.artist) || track.durationMs <= 0L
+                        if (needsMetadata) enrichFromFile(context, track) else track
+                    }
+                }.awaitAll()
+            }
         }
 
         // 4) Regla de biblioteca + orden alfabético estable
@@ -425,7 +456,7 @@ object MusicPlayerManager {
         shuffle: Boolean = false
     ) {
         if (tracks.isEmpty()) return
-        val items = tracks.map { it.toMediaItem() }
+        val items = tracks.map { it.toMediaItem(context) }
         val start = startIndex.coerceIn(0, items.lastIndex)
         withController(context) { ctl ->
             ctl.setMediaItems(items)
