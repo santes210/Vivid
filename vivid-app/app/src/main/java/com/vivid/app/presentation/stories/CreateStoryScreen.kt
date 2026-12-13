@@ -26,6 +26,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -69,6 +70,7 @@ import com.vivid.app.ui.components.pressPrimaryButtonShape
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
 
 /**
@@ -100,6 +102,21 @@ fun CreateStoryScreen(
     var mediaUri by remember { mutableStateOf<Uri?>(null) }
     var mediaType by remember { mutableStateOf<MediaKind?>(null) }
     var caption by remember { mutableStateOf("") }
+    // Audiencia: false = todos (según privacidad de cuenta); true = solo
+    // mejores amigos (closeFriends del autor).
+    var closeFriendsOnly by remember { mutableStateOf(false) }
+    var closeFriendsCount by remember { mutableIntStateOf(0) }
+    LaunchedEffect(Unit) {
+        val uid = FirebaseAuth.getInstance().currentUser?.uid.orEmpty()
+        if (uid.isNotBlank()) {
+            closeFriendsCount = runCatching {
+                com.google.firebase.firestore.FirebaseFirestore.getInstance()
+                    .collection("users").document(uid).get()
+                    .await()
+                    .get("closeFriends").let { (it as? List<*>)?.size ?: 0 }
+            }.getOrDefault(0)
+        }
+    }
 
     // Overlays interactivos (dibujo / encuesta / enlace): en foto se queman
     // en el bitmap al publicar; en vídeo viajan como metadatos en el doc.
@@ -336,6 +353,7 @@ fun CreateStoryScreen(
                                         }
                                         viewModel.publishVideoStory(
                                             context, uri, caption, finalAudioUri,
+                                            audience = if (closeFriendsOnly) "close_friends" else "public",
                                             overlays = buildList {
                                                 if (drawStrokes.isNotEmpty()) {
                                                     add(StoryOverlay.DrawOverlay(strokes = drawStrokes))
@@ -357,13 +375,13 @@ fun CreateStoryScreen(
                                             linkOverlay?.let { add(it) }
                                         }
                                         if (photoOverlays.isEmpty()) {
-                                            viewModel.publishPhotoStory(context, uri, caption)
+                                            viewModel.publishPhotoStory(context, uri, caption, if (closeFriendsOnly) "close_friends" else "public")
                                         } else {
                                             publishScope.launch {
                                                 val rendered = withContext(Dispatchers.IO) {
                                                     renderStoryPhotoWithOverlays(context, uri, photoOverlays)
                                                 }
-                                                viewModel.publishPhotoStory(context, rendered, caption)
+                                                viewModel.publishPhotoStory(context, rendered, caption, if (closeFriendsOnly) "close_friends" else "public")
                                             }
                                         }
                                     }
@@ -862,6 +880,44 @@ fun CreateStoryScreen(
             }
 
             Spacer(Modifier.height(VividSpace.m))
+
+            // ── Audiencia de la story ──
+            Text(
+                "Quién puede verla",
+                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                modifier = Modifier.fillMaxWidth()
+            )
+            Spacer(Modifier.height(VividSpace.xxs))
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(VividSpace.xs),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                FilterChip(
+                    selected = !closeFriendsOnly,
+                    onClick = { closeFriendsOnly = false },
+                    label = { Text("Todos") },
+                    leadingIcon = {
+                        Icon(Icons.Default.Public, contentDescription = null, modifier = Modifier.size(16.dp))
+                    }
+                )
+                FilterChip(
+                    selected = closeFriendsOnly,
+                    onClick = { closeFriendsOnly = true },
+                    label = { Text("Mejores amigos") },
+                    leadingIcon = {
+                        Icon(Icons.Default.Star, contentDescription = null, modifier = Modifier.size(16.dp))
+                    }
+                )
+            }
+            if (closeFriendsOnly && closeFriendsCount == 0) {
+                Text(
+                    "No tienes mejores amigos: esta story solo la verás tú. Añádelos en Ajustes → Mejores amigos.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+            Spacer(Modifier.height(VividSpace.s))
 
             OutlinedTextField(
                 value = caption,

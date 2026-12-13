@@ -447,6 +447,7 @@ fun ProfileScreen(
                             isPrivate = doc.getBoolean("isPrivate") ?: false,
                             storageKey = doc.getString("storageKey").orEmpty(),
                             highlighted = true,
+                            audience = doc.getString("audience") ?: "public",
                             overlays = com.vivid.app.presentation.stories.parseStoryOverlays(doc)
                         )
                     }

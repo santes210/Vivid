@@ -29,7 +29,7 @@ import com.vivid.app.data.local.entity.UserEntity
         ReelEntity::class,
         HashtagEntity::class
     ],
-    version = 11,
+    version = 12,
     // Exportar el esquema JSON en cada build (app/schemas/) permite validar
     // migraciones con MigrationTestHelper y detectar cambios accidentales
     // de esquema ANTES de que un usuario con datos viejos sufra un crash.
@@ -45,7 +45,7 @@ abstract class VividDatabase : RoomDatabase() {
     abstract fun hashtagDao(): HashtagDao
 
     companion object {
-        const val VERSION = 11
+        const val VERSION = 12
         const val NAME = "vivid_database"
 
         val MIGRATION_1_2 = object : Migration(1, 2) {
@@ -198,6 +198,24 @@ abstract class VividDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * v11 → v12: mensajes temporales/encuestas/nombre en grupos y
+         * audiencia de stories.
+         * - messages: expiresAt (TTL), pollQuestion/pollOptionA/pollOptionB
+         *   (encuestas de chat) y senderName (remitente visible en grupos).
+         * - stories: audience ("public" | "close_friends").
+         */
+        val MIGRATION_11_12 = object : Migration(11, 12) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE messages ADD COLUMN expiresAt INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE messages ADD COLUMN pollQuestion TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE messages ADD COLUMN pollOptionA TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE messages ADD COLUMN pollOptionB TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE messages ADD COLUMN senderName TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE stories ADD COLUMN audience TEXT NOT NULL DEFAULT 'public'")
+            }
+        }
+
         /** Contiguous 1 → VERSION chain. Used by Hilt and by migration tests. */
         val ALL_MIGRATIONS: Array<Migration> = arrayOf(
             MIGRATION_1_2,
@@ -209,7 +227,8 @@ abstract class VividDatabase : RoomDatabase() {
             MIGRATION_7_8,
             MIGRATION_8_9,
             MIGRATION_9_10,
-            MIGRATION_10_11
+            MIGRATION_10_11,
+            MIGRATION_11_12
         )
     }
 }

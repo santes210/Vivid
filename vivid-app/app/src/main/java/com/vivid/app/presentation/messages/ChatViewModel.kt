@@ -131,23 +131,28 @@ class ChatViewModel @Inject constructor(
                 val avatarBase64 = savedStateHandle.get<String>("avatarBase64") ?: ""
                 val avatarUrl = savedStateHandle.get<String>("avatarUrl") ?: ""
 
+                val isGroup = chatId.startsWith("group_")
+
                 // IMPORTANTE:
                 // Las reglas requieren que chats/{chatId} exista antes de
-                // escuchar chats/{chatId}/messages.
-                chatRepository.ensureChatExists(
-                    chatId = chatId,
-                    otherUserId = receiverId,
-                    otherUserName = receiverName,
-                    avatarUrl = avatarUrl,
-                    avatarBase64 = avatarBase64
-                )
+                // escuchar chats/{chatId}/messages. En grupos el documento ya
+                // lo creó createGroupChat con todos los participantes.
+                if (!isGroup) {
+                    chatRepository.ensureChatExists(
+                        chatId = chatId,
+                        otherUserId = receiverId,
+                        otherUserName = receiverName,
+                        avatarUrl = avatarUrl,
+                        avatarBase64 = avatarBase64
+                    )
+                }
 
-                _canMessage.value = computeCanMessage(receiverId)
+                _canMessage.value = if (isGroup) currentUserId.isNotBlank() else computeCanMessage(receiverId)
 
                 // Solo después de verificar el padre del chat iniciamos
                 // listeners, typing y acuses.
                 loadMessages(chatId)
-                observeTyping(chatId, receiverId)
+                if (!isGroup) observeTyping(chatId, receiverId)
                 chatRepository.markChatAsRead(chatId)
             } catch (error: Exception) {
                 Log.e(TAG, "No se pudo preparar el chat $chatId", error)
@@ -350,6 +355,10 @@ class ChatViewModel @Inject constructor(
     ) {
         when (event) {
             is ChatRepository.MessageChange.Upsert -> {
+                if (event.message.isExpired()) {
+                    _messages.value = _messages.value.filterNot { it.id == event.message.id }
+                    return
+                }
                 val currentMessages = _messages.value.toMutableList()
                 val index = currentMessages.indexOfFirst {
                     it.id == event.message.id
@@ -408,7 +417,8 @@ class ChatViewModel @Inject constructor(
     ) {
         if (_textSendPhase.value == TextSendPhase.SENDING || text.isBlank()) return
         val sender = currentUserId
-        if (sender.isBlank() || receiverId.isBlank()) {
+        val isGroupChat = chatId.startsWith("group_")
+        if (sender.isBlank() || (receiverId.isBlank() && !isGroupChat)) {
             showError("Vuelve a iniciar sesión para enviar el mensaje")
             return
         }
@@ -417,7 +427,11 @@ class ChatViewModel @Inject constructor(
         viewModelScope.launch {
             try {
                 check(currentUserId == sender) { "La sesión cambió" }
-                chatRepository.sendMessage(chatId, text.trim(), receiverId, messageId = operationId)
+                if (isGroupChat) {
+                    chatRepository.sendGroupMessage(chatId, text.trim(), messageId = operationId)
+                } else {
+                    chatRepository.sendMessage(chatId, text.trim(), receiverId, messageId = operationId)
+                }
                 drafts.clearIfAcknowledged(sender, chatId, operationId)
                 _textSendPhase.value = TextSendPhase.SENT
                 onSent()
@@ -488,7 +502,7 @@ class ChatViewModel @Inject constructor(
         uri: Uri
     ) {
         if (
-            receiverId.isBlank() ||
+            (receiverId.isBlank() && !chatId.startsWith("group_")) ||
             currentUserId.isBlank() ||
             chatId.isBlank()
         ) {
@@ -546,8 +560,13 @@ class ChatViewModel @Inject constructor(
 
             try {
                 if (upload.uploadedUrl.isNotBlank()) {
-                    chatRepository.sendImageMessage(chatId, receiverId, upload.uploadedUrl,
-                        "chat_images/$chatId/${upload.localId}.jpg", messageId = upload.localId)
+                    if (chatId.startsWith("group_")) {
+                        chatRepository.sendGroupImageMessage(chatId, upload.uploadedUrl,
+                            "chat_images/$chatId/${upload.localId}.jpg", messageId = upload.localId)
+                    } else {
+                        chatRepository.sendImageMessage(chatId, receiverId, upload.uploadedUrl,
+                            "chat_images/$chatId/${upload.localId}.jpg", messageId = upload.localId)
+                    }
                     updateUpload(upload.localId) { it.copy(phase = ImageUpload.Phase.DONE, progress = 100) }
                     delay(1500)
                     dismissImageUpload(upload.localId)
@@ -601,13 +620,19 @@ class ChatViewModel @Inject constructor(
 
                 updateUpload(upload.localId) { it.copy(uploadedUrl = imageUrl) }
 
-                chatRepository.sendImageMessage(
-                    chatId,
-                    receiverId,
-                    imageUrl,
-                    key,
-                    messageId = upload.localId
-                )
+                if (chatId.startsWith("group_")) {
+                    chatRepository.sendGroupImageMessage(
+                        chatId, imageUrl, key, messageId = upload.localId
+                    )
+                } else {
+                    chatRepository.sendImageMessage(
+                        chatId,
+                        receiverId,
+                        imageUrl,
+                        key,
+                        messageId = upload.localId
+                    )
+                }
 
                 updateUpload(upload.localId) {
                     it.copy(
@@ -716,7 +741,7 @@ class ChatViewModel @Inject constructor(
         durationMs: Long
     ) {
         if (
-            receiverId.isBlank() ||
+            (receiverId.isBlank() && !chatId.startsWith("group_")) ||
             currentUserId.isBlank() ||
             chatId.isBlank()
         ) {
@@ -750,9 +775,15 @@ class ChatViewModel @Inject constructor(
 
             try {
                 if (upload.uploadedUrl.isNotBlank()) {
-                    chatRepository.sendVoiceMessage(chatId, receiverId, upload.uploadedUrl,
-                        "chat_voice/$chatId/${upload.localId}.m4a", upload.durationMs,
-                        messageId = upload.localId)
+                    if (chatId.startsWith("group_")) {
+                        chatRepository.sendGroupVoiceMessage(chatId, upload.uploadedUrl,
+                            "chat_voice/$chatId/${upload.localId}.m4a", upload.durationMs,
+                            messageId = upload.localId)
+                    } else {
+                        chatRepository.sendVoiceMessage(chatId, receiverId, upload.uploadedUrl,
+                            "chat_voice/$chatId/${upload.localId}.m4a", upload.durationMs,
+                            messageId = upload.localId)
+                    }
                     _voiceUploads.value = _voiceUploads.value.map {
                         if (it.localId == upload.localId) it.copy(phase = ImageUpload.Phase.DONE, progress = 100) else it
                     }
@@ -790,14 +821,20 @@ class ChatViewModel @Inject constructor(
                     if (it.localId == upload.localId) it.copy(uploadedUrl = voiceUrl) else it
                 }
 
-                chatRepository.sendVoiceMessage(
-                    chatId,
-                    receiverId,
-                    voiceUrl,
-                    key,
-                    upload.durationMs,
-                    messageId = upload.localId
-                )
+                if (chatId.startsWith("group_")) {
+                    chatRepository.sendGroupVoiceMessage(
+                        chatId, voiceUrl, key, upload.durationMs, messageId = upload.localId
+                    )
+                } else {
+                    chatRepository.sendVoiceMessage(
+                        chatId,
+                        receiverId,
+                        voiceUrl,
+                        key,
+                        upload.durationMs,
+                        messageId = upload.localId
+                    )
+                }
 
                 _voiceUploads.value = _voiceUploads.value.map {
                     if (it.localId == upload.localId) {
@@ -1071,6 +1108,32 @@ class ChatViewModel @Inject constructor(
         }
     }
 
+    /** Activa/desactiva los mensajes temporales de este chat (TTL en segundos). */
+    fun setChatTtl(chatId: String, ttlSec: Long) {
+        viewModelScope.launch {
+            runCatching { chatRepository.setChatTtl(chatId, ttlSec) }
+                .onFailure { showError("No se pudo cambiar la caducidad") }
+        }
+    }
+
+    /** Envía una encuesta de chat (pregunta + 2 opciones) en DM o grupo. */
+    fun sendPollMessage(chatId: String, receiverId: String, question: String, optionA: String, optionB: String) {
+        viewModelScope.launch {
+            runCatching {
+                chatRepository.sendPollMessage(chatId, receiverId, question, optionA, optionB)
+            }.onFailure { showError(it.message ?: "No se pudo enviar la encuesta") }
+        }
+    }
+
+    /** Envía un sticker (emoji grande) en DM o grupo. */
+    fun sendStickerMessage(chatId: String, receiverId: String, emoji: String) {
+        viewModelScope.launch {
+            runCatching {
+                chatRepository.sendStickerMessage(chatId, receiverId, emoji)
+            }.onFailure { showError(it.message ?: "No se pudo enviar el sticker") }
+        }
+    }
+
     /** Fija/desfija un mensaje en el chat (campo pinnedMessageId del documento del chat). */
     fun setPinnedMessage(chatId: String, messageId: String?) {
         viewModelScope.launch {
@@ -1091,11 +1154,13 @@ class ChatViewModel @Inject constructor(
         val header = "Conversación con $receiverName\nExportado el ${dateFormat.format(java.util.Date())}\n\n"
         val body = _messages.value.sortedBy { it.timestamp }.joinToString("\n") { message ->
             val whenText = dateFormat.format(java.util.Date(message.timestamp))
-            val who = if (message.senderId == currentUserId) "Yo" else receiverName
+            val who = if (message.senderId == currentUserId) "Yo" else message.senderName.ifBlank { receiverName }
             val content = when (message.type) {
                 "image" -> "[Imagen] ${message.imageUrl}"
                 "voice" -> "[Nota de voz ${message.voiceDurationMs / 1000}s] ${message.voiceUrl}"
                 "story_reply" -> "[Respuesta a story] ${message.text}"
+                "poll" -> "[Encuesta] ${message.pollQuestion.ifBlank { message.text }}: ${message.pollOptionA} / ${message.pollOptionB}"
+                "sticker" -> message.text
                 else -> message.text
             }
             val edited = if (message.isEdited) " (editado)" else ""

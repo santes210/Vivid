@@ -157,9 +157,14 @@ class ChatRepository @Inject constructor(
                     voiceKey = entity.voiceKey,
                     voiceDurationMs = entity.voiceDurationMs,
                     replyToStoryId = entity.replyToStoryId,
-                    lastEditedAt = entity.lastEditedAt
+                    lastEditedAt = entity.lastEditedAt,
+                    expiresAt = entity.expiresAt,
+                    pollQuestion = entity.pollQuestion,
+                    pollOptionA = entity.pollOptionA,
+                    pollOptionB = entity.pollOptionB,
+                    senderName = entity.senderName
                 )
-            }.sortedBy { it.timestamp }
+            }.filterNot { it.isExpired() }.sortedBy { it.timestamp }
         }
     }
 
@@ -183,7 +188,12 @@ class ChatRepository @Inject constructor(
         voiceKey = doc.getString("voiceKey").orEmpty(),
         voiceDurationMs = doc.getLong("voiceDurationMs") ?: 0L,
         replyToStoryId = doc.getString("replyToStoryId").orEmpty(),
-        lastEditedAt = doc.getLong("lastEditedAt") ?: 0L
+        lastEditedAt = doc.getLong("lastEditedAt") ?: 0L,
+        expiresAt = doc.getLong("expiresAt") ?: 0L,
+        pollQuestion = doc.getString("pollQuestion").orEmpty(),
+        pollOptionA = doc.getString("pollOptionA").orEmpty(),
+        pollOptionB = doc.getString("pollOptionB").orEmpty(),
+        senderName = doc.getString("senderName").orEmpty()
     )
 
     private fun Message.toEntity(chatId: String): MessageEntity =
@@ -203,7 +213,12 @@ class ChatRepository @Inject constructor(
             voiceDurationMs = voiceDurationMs,
             replyToStoryId = replyToStoryId,
             reaction = reaction,
-            lastEditedAt = lastEditedAt
+            lastEditedAt = lastEditedAt,
+            expiresAt = expiresAt,
+            pollQuestion = pollQuestion,
+            pollOptionA = pollOptionA,
+            pollOptionB = pollOptionB,
+            senderName = senderName
         )
 
     private fun persistMessage(chatId: String, msg: Message) {
@@ -417,6 +432,351 @@ class ChatRepository @Inject constructor(
         }
     }
 
+    /**
+     * Crea un grupo (`group_*`): participantes 2..50 (las reglas exigen
+     * tamaño entre 2 y 50 y que el creador esté dentro). Los miembros se
+     * fijan al crear (las reglas no permiten cambiarlos después).
+     * Devuelve el chatId del grupo.
+     */
+    suspend fun createGroupChat(name: String, memberIds: List<String>): String {
+        val senderId = currentUserId
+        require(senderId.isNotBlank()) { "Sesión no válida" }
+        val participants = (listOf(senderId) + memberIds).distinct()
+        require(participants.size >= 2 && participants.size <= 50) { "Elige entre 1 y 49 miembros" }
+        require(name.isNotBlank()) { "El grupo necesita un nombre" }
+
+        val names = mutableMapOf<String, Any>()
+        val avatars = mutableMapOf<String, Any>()
+        for (participantId in participants) {
+            val userDoc = runCatching {
+                firestore.collection("users").document(participantId).get().await()
+            }.getOrNull()
+            names[participantId] = userDoc?.getString("displayName")
+                ?: userDoc?.getString("username")
+                ?: "Usuario"
+            val avatar = userDoc?.getString("avatarUrl") ?: userDoc?.getString("userAvatar").orEmpty()
+            if (avatar.isNotBlank()) avatars[participantId] = avatar
+        }
+
+        val ref = firestore.collection("chats").document()
+        val chatId = "group_${ref.id}"
+        val groupRef = firestore.collection("chats").document(chatId)
+        val now = System.currentTimeMillis()
+        groupRef.set(
+            mapOf(
+                "participants" to participants,
+                "participantNames" to names,
+                "participantAvatars" to avatars,
+                "groupName" to name.trim().take(60),
+                "createdBy" to senderId,
+                "lastMessage" to "",
+                "lastMessageType" to "text",
+                "lastTimestamp" to now,
+                "unreadCounts" to participants.associateWith { 0 },
+                "createdAt" to now,
+                "updatedAt" to now
+            )
+        ).await()
+        return chatId
+    }
+
+    private suspend fun groupParticipantsOf(chatId: String): Triple<List<String>, Long?, String> {
+        val snapshot = firestore.collection("chats").document(chatId).get().await()
+        val participants = (snapshot.get("participants") as? List<*>)
+            ?.mapNotNull { it as? String }.orEmpty()
+        require(participants.size >= 2 && participants.contains(currentUserId)) {
+            "Este grupo ya no existe o no eres miembro"
+        }
+        val names = snapshot.get("participantNames") as? Map<*, *>
+        val senderName = (names?.get(currentUserId) as? String).orEmpty()
+        return Triple(participants, snapshot.getLong("messageTtlSec"), senderName)
+    }
+
+    /** Activa/desactiva los mensajes temporales del chat (0 = desactivado). */
+    suspend fun setChatTtl(chatId: String, ttlSec: Long) {
+        require(currentUserId.isNotBlank() && chatId.isNotBlank())
+        firestore.collection("chats").document(chatId)
+            .update("messageTtlSec", ttlSec, "updatedAt", System.currentTimeMillis())
+            .await()
+    }
+
+    suspend fun sendGroupMessage(
+        chatId: String,
+        text: String,
+        messageId: String = java.util.UUID.randomUUID().toString()
+    ) {
+        val senderId = currentUserId
+        require(senderId.isNotBlank() && text.isNotBlank()) { "Sesión o mensaje no válido" }
+        val (participants, ttlSec, senderName) = groupParticipantsOf(chatId)
+        val receiverForDoc = participants.first { it != senderId }
+        val now = System.currentTimeMillis()
+        val messageData = mutableMapOf<String, Any>(
+            "text" to text,
+            "senderId" to senderId,
+            "receiverId" to receiverForDoc,
+            "timestamp" to now,
+            "type" to "text",
+            "isRead" to false,
+            "isDelivered" to false,
+            "replyToStoryId" to ""
+        )
+        if ((ttlSec ?: 0L) > 0) messageData["expiresAt"] = now + ttlSec!! * 1000L
+        if (senderName.isNotBlank()) messageData["senderName"] = senderName
+        val created = persistOutgoingMessage(
+            chatId = chatId,
+            receiverId = receiverForDoc,
+            messageId = messageId,
+            messageData = messageData,
+            lastMessage = text,
+            lastMessageType = "text",
+            now = now,
+            groupParticipants = participants
+        )
+        if (created) {
+            repositoryScope.launch {
+                messageDao.insertMessage(
+                    MessageEntity(
+                        id = messageId, chatId = chatId, senderId = senderId,
+                        text = text, timestamp = now, type = "text",
+                        expiresAt = if ((ttlSec ?: 0L) > 0) now + ttlSec!! * 1000L else 0L,
+                        senderName = senderName
+                    )
+                )
+            }
+        }
+    }
+
+    suspend fun sendGroupImageMessage(
+        chatId: String,
+        imageUrl: String,
+        imageKey: String,
+        messageId: String = java.util.UUID.randomUUID().toString()
+    ) {
+        val senderId = currentUserId
+        require(senderId.isNotBlank() && imageUrl.isNotBlank() && imageKey.isNotBlank()) { "Sesión o imagen no válida" }
+        val (participants, ttlSec, senderName) = groupParticipantsOf(chatId)
+        val receiverForDoc = participants.first { it != senderId }
+        val now = System.currentTimeMillis()
+        val messageData = mutableMapOf<String, Any>(
+            "text" to "",
+            "senderId" to senderId,
+            "receiverId" to receiverForDoc,
+            "timestamp" to now,
+            "type" to "image",
+            "isRead" to false,
+            "isDelivered" to false,
+            "imageUrl" to imageUrl,
+            "imageKey" to imageKey
+        )
+        if ((ttlSec ?: 0L) > 0) messageData["expiresAt"] = now + ttlSec!! * 1000L
+        if (senderName.isNotBlank()) messageData["senderName"] = senderName
+        val created = persistOutgoingMessage(
+            chatId = chatId,
+            receiverId = receiverForDoc,
+            messageId = messageId,
+            messageData = messageData,
+            lastMessage = "Imagen",
+            lastMessageType = "image",
+            now = now,
+            groupParticipants = participants
+        )
+        if (created) {
+            repositoryScope.launch {
+                messageDao.insertMessage(
+                    MessageEntity(
+                        id = messageId, chatId = chatId, senderId = senderId,
+                        text = "", timestamp = now, type = "image",
+                        imageUrl = imageUrl, imageKey = imageKey,
+                        expiresAt = if ((ttlSec ?: 0L) > 0) now + ttlSec!! * 1000L else 0L,
+                        senderName = senderName
+                    )
+                )
+            }
+        }
+    }
+
+    suspend fun sendGroupVoiceMessage(
+        chatId: String,
+        voiceUrl: String,
+        voiceKey: String,
+        durationMs: Long,
+        messageId: String = java.util.UUID.randomUUID().toString()
+    ) {
+        val senderId = currentUserId
+        require(senderId.isNotBlank() && voiceUrl.isNotBlank() && voiceKey.isNotBlank()) { "Sesión o audio no válido" }
+        val (participants, ttlSec, senderName) = groupParticipantsOf(chatId)
+        val receiverForDoc = participants.first { it != senderId }
+        val now = System.currentTimeMillis()
+        val messageData = mutableMapOf<String, Any>(
+            "text" to "",
+            "senderId" to senderId,
+            "receiverId" to receiverForDoc,
+            "timestamp" to now,
+            "type" to "voice",
+            "isRead" to false,
+            "isDelivered" to false,
+            "voiceUrl" to voiceUrl,
+            "voiceKey" to voiceKey,
+            "voiceDurationMs" to durationMs
+        )
+        if ((ttlSec ?: 0L) > 0) messageData["expiresAt"] = now + ttlSec!! * 1000L
+        if (senderName.isNotBlank()) messageData["senderName"] = senderName
+        val created = persistOutgoingMessage(
+            chatId = chatId,
+            receiverId = receiverForDoc,
+            messageId = messageId,
+            messageData = messageData,
+            lastMessage = "🎙️ Nota de voz ${formatDuration(durationMs)}",
+            lastMessageType = "voice",
+            now = now,
+            groupParticipants = participants
+        )
+        if (created) {
+            repositoryScope.launch {
+                messageDao.insertMessage(
+                    MessageEntity(
+                        id = messageId, chatId = chatId, senderId = senderId,
+                        text = "", timestamp = now, type = "voice",
+                        voiceUrl = voiceUrl, voiceKey = voiceKey, voiceDurationMs = durationMs,
+                        expiresAt = if ((ttlSec ?: 0L) > 0) now + ttlSec!! * 1000L else 0L,
+                        senderName = senderName
+                    )
+                )
+            }
+        }
+    }
+
+    /**
+     * Encuesta de chat (DM o grupo): el voto vive en
+     * messages/{id}/pollVotes/{uid} = {choice 0|1, createdAt}. El TTL del
+     * chat (si está activo) lo añade persistOutgoingMessage.
+     */
+    suspend fun sendPollMessage(
+        chatId: String,
+        receiverId: String,
+        question: String,
+        optionA: String,
+        optionB: String,
+        messageId: String = java.util.UUID.randomUUID().toString()
+    ) {
+        val senderId = currentUserId
+        val cleanQ = question.trim().take(200)
+        val cleanA = optionA.trim().take(80)
+        val cleanB = optionB.trim().take(80)
+        require(senderId.isNotBlank() && cleanQ.isNotBlank() && cleanA.isNotBlank() && cleanB.isNotBlank()) {
+            "La encuesta necesita pregunta y dos opciones"
+        }
+        val isGroup = chatId.startsWith("group_")
+        val participants: List<String>
+        val receiverForDoc: String
+        var senderName = ""
+        if (isGroup) {
+            val (groupIds, _, groupSenderName) = groupParticipantsOf(chatId)
+            participants = groupIds
+            receiverForDoc = groupIds.first { it != senderId }
+            senderName = groupSenderName
+        } else {
+            require(receiverId.isNotBlank()) { "Destinatario no válido" }
+            participants = listOf(senderId, receiverId)
+            receiverForDoc = receiverId
+        }
+        val now = System.currentTimeMillis()
+        val messageData = mutableMapOf<String, Any>(
+            "text" to cleanQ,
+            "senderId" to senderId,
+            "receiverId" to receiverForDoc,
+            "timestamp" to now,
+            "type" to "poll",
+            "isRead" to false,
+            "isDelivered" to false,
+            "replyToStoryId" to "",
+            "pollQuestion" to cleanQ,
+            "pollOptionA" to cleanA,
+            "pollOptionB" to cleanB
+        )
+        if (senderName.isNotBlank()) messageData["senderName"] = senderName
+        val created = persistOutgoingMessage(
+            chatId = chatId,
+            receiverId = receiverForDoc,
+            messageId = messageId,
+            messageData = messageData,
+            lastMessage = "📊 Encuesta: $cleanQ",
+            lastMessageType = "poll",
+            now = now,
+            groupParticipants = if (isGroup) participants else null
+        )
+        if (created) {
+            repositoryScope.launch {
+                messageDao.insertMessage(
+                    MessageEntity(
+                        id = messageId, chatId = chatId, senderId = senderId,
+                        text = cleanQ, timestamp = now, type = "poll",
+                        pollQuestion = cleanQ, pollOptionA = cleanA, pollOptionB = cleanB,
+                        senderName = senderName
+                    )
+                )
+            }
+        }
+    }
+
+    /** Sticker de chat: un emoji grande como mensaje (DM o grupo). */
+    suspend fun sendStickerMessage(
+        chatId: String,
+        receiverId: String,
+        emoji: String,
+        messageId: String = java.util.UUID.randomUUID().toString()
+    ) {
+        val senderId = currentUserId
+        require(senderId.isNotBlank() && emoji.isNotBlank()) { "Sticker no válido" }
+        val isGroup = chatId.startsWith("group_")
+        val participants: List<String>
+        val receiverForDoc: String
+        var senderName = ""
+        if (isGroup) {
+            val (groupIds, _, groupSenderName) = groupParticipantsOf(chatId)
+            participants = groupIds
+            receiverForDoc = groupIds.first { it != senderId }
+            senderName = groupSenderName
+        } else {
+            require(receiverId.isNotBlank()) { "Destinatario no válido" }
+            participants = listOf(senderId, receiverId)
+            receiverForDoc = receiverId
+        }
+        val now = System.currentTimeMillis()
+        val messageData = mutableMapOf<String, Any>(
+            "text" to emoji,
+            "senderId" to senderId,
+            "receiverId" to receiverForDoc,
+            "timestamp" to now,
+            "type" to "sticker",
+            "isRead" to false,
+            "isDelivered" to false,
+            "replyToStoryId" to ""
+        )
+        if (senderName.isNotBlank()) messageData["senderName"] = senderName
+        val created = persistOutgoingMessage(
+            chatId = chatId,
+            receiverId = receiverForDoc,
+            messageId = messageId,
+            messageData = messageData,
+            lastMessage = emoji,
+            lastMessageType = "sticker",
+            now = now,
+            groupParticipants = if (isGroup) participants else null
+        )
+        if (created) {
+            repositoryScope.launch {
+                messageDao.insertMessage(
+                    MessageEntity(
+                        id = messageId, chatId = chatId, senderId = senderId,
+                        text = emoji, timestamp = now, type = "sticker",
+                        senderName = senderName
+                    )
+                )
+            }
+        }
+    }
+
     private fun formatDuration(ms: Long): String {
         val seconds = (ms / 1000).toInt()
         return "%d:%02d".format(seconds / 60, seconds % 60)
@@ -429,15 +789,17 @@ class ChatRepository @Inject constructor(
         messageData: Map<String, Any>,
         lastMessage: String,
         lastMessageType: String,
-        now: Long
+        now: Long,
+        groupParticipants: List<String>? = null
     ): Boolean {
         val senderId = currentUserId
+        val isGroup = chatId.startsWith("group_")
 
         require(senderId.isNotBlank() && receiverId.isNotBlank()) {
             "Sesión de chat no válida"
         }
 
-        require(chatId == buildChatId(senderId, receiverId)) {
+        require(isGroup || chatId == buildChatId(senderId, receiverId)) {
             "El identificador de la conversación no coincide con sus participantes"
         }
 
@@ -457,13 +819,14 @@ class ChatRepository @Inject constructor(
             }
 
             if (chatSnapshot.exists()) {
-                val participants = chatSnapshot.get("participants") as? List<*>
+                val participants = (chatSnapshot.get("participants") as? List<*>)
+                    ?.mapNotNull { it as? String }
 
                 check(
                     participants != null &&
-                        participants.size == 2 &&
                         participants.contains(senderId) &&
-                        participants.contains(receiverId)
+                        participants.contains(receiverId) &&
+                        if (isGroup) participants.size >= 2 else participants.size == 2
                 ) {
                     "La conversación no tiene participantes válidos"
                 }
@@ -478,7 +841,12 @@ class ChatRepository @Inject constructor(
                     "unreadCounts.$senderId" to 0
                 )
 
-                if (receiverId != senderId) {
+                if (isGroup) {
+                    // Grupo: +1 a todos los demás participantes.
+                    participants!!.filter { it != senderId }.forEach { otherId ->
+                        previewUpdate["unreadCounts.$otherId"] = FieldValue.increment(1)
+                    }
+                } else if (receiverId != senderId) {
                     previewUpdate["unreadCounts.$receiverId"] =
                         FieldValue.increment(1)
                 }
@@ -488,7 +856,7 @@ class ChatRepository @Inject constructor(
                 transaction.set(
                     chatRef,
                     mapOf(
-                        "participants" to listOf(senderId, receiverId),
+                        "participants" to (groupParticipants ?: listOf(senderId, receiverId)),
                         "lastMessage" to lastMessage,
                         "lastMessageType" to lastMessageType,
                         "lastSenderId" to senderId,
@@ -505,7 +873,19 @@ class ChatRepository @Inject constructor(
                 )
             }
 
-            transaction.set(messageRef, messageData)
+            // Caducidad (mensajes temporales): si el chat tiene TTL activo,
+            // el mensaje nace con expiresAt y los clientes lo ocultan al vencer.
+            val ttlSec = if (chatSnapshot.exists()) {
+                chatSnapshot.getLong("messageTtlSec") ?: 0L
+            } else {
+                0L
+            }
+            val finalMessageData = if (ttlSec > 0 && !messageData.containsKey("expiresAt")) {
+                messageData + ("expiresAt" to (now + ttlSec * 1000L))
+            } else {
+                messageData
+            }
+            transaction.set(messageRef, finalMessageData)
             true
         }.await()
 

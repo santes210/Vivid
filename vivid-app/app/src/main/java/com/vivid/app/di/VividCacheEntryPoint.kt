@@ -2,6 +2,8 @@ package com.vivid.app.di
 
 import coil3.ImageLoader
 import com.vivid.app.data.local.VividDatabase
+import com.vivid.app.data.storage.StorageProvider
+import com.vivid.app.domain.repository.ChatRepository
 import dagger.hilt.EntryPoint
 import dagger.hilt.InstallIn
 import dagger.hilt.components.SingletonComponent
@@ -15,4 +17,6 @@ import dagger.hilt.components.SingletonComponent
 interface VividCacheEntryPoint {
     fun database(): VividDatabase
     fun imageLoader(): ImageLoader
+    fun chatRepository(): ChatRepository
+    fun storageProvider(): StorageProvider
 }

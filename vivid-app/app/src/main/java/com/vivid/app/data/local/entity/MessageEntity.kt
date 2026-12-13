@@ -20,5 +20,10 @@ data class MessageEntity(
     val voiceDurationMs: Long = 0L,
     val replyToStoryId: String = "",
     val reaction: String = "",
-    val lastEditedAt: Long = 0L
+    val lastEditedAt: Long = 0L,
+    val expiresAt: Long = 0L,
+    val pollQuestion: String = "",
+    val pollOptionA: String = "",
+    val pollOptionB: String = "",
+    val senderName: String = ""
 )

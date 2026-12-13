@@ -19,6 +19,9 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -107,6 +110,13 @@ fun ChatScreen(
     val textSendPhase by viewModel.textSendPhase.collectAsState()
     var messageText by remember(currentUserId, chatId) { mutableStateOf(viewModel.draftText(chatId)) }
     var showMenu by remember { mutableStateOf(false) }
+    var showTtlDialog by remember { mutableStateOf(false) }
+    var showPollDialog by remember { mutableStateOf(false) }
+    var pollQuestionInput by remember { mutableStateOf("") }
+    var pollOptionAInput by remember { mutableStateOf("") }
+    var pollOptionBInput by remember { mutableStateOf("") }
+    var showStickerSheet by remember { mutableStateOf(false) }
+    var messageTtlSec by remember(chatId) { mutableLongStateOf(0L) }
     var pinnedMessageId by remember(chatId) { mutableStateOf<String?>(null) }
     DisposableEffect(chatId) {
         val registration = com.google.firebase.firestore.FirebaseFirestore.getInstance()
@@ -114,6 +124,7 @@ fun ChatScreen(
             .addSnapshotListener { snap, error ->
                 if (error == null && snap != null) {
                     pinnedMessageId = snap.getString("pinnedMessageId")
+                    messageTtlSec = snap.getLong("messageTtlSec") ?: 0L
                 }
             }
         onDispose { registration.remove() }
@@ -271,6 +282,22 @@ fun ChatScreen(
                                 },
                                 leadingIcon = { Icon(Icons.Default.Download, null) }
                             )
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        "Temporales: " + when (messageTtlSec) {
+                                            86_400L -> "24 horas"
+                                            604_800L -> "7 días"
+                                            else -> "desactivados"
+                                        }
+                                    )
+                                },
+                                onClick = {
+                                    showMenu = false
+                                    showTtlDialog = true
+                                },
+                                leadingIcon = { Icon(Icons.Default.Schedule, null) }
+                            )
                         }
                     }
                 },
@@ -384,6 +411,8 @@ fun ChatScreen(
                                             when (pinnedMessage.type) {
                                                 "image" -> "📷 Imagen"
                                                 "voice" -> "🎤 Nota de voz"
+                                                "poll" -> "📊 " + pinnedMessage.pollQuestion.ifBlank { pinnedMessage.text }
+                                                "sticker" -> pinnedMessage.text
                                                 else -> pinnedMessage.text
                                             },
                                             style = MaterialTheme.typography.bodySmall,
@@ -440,6 +469,15 @@ fun ChatScreen(
                                                 .padding(top = if (isGroupStart) 10.dp else 1.dp)
                                         ) {
                                             if (showDateHeader) DateHeaderPill(timestamp = message.timestamp)
+                                            // En grupos, el nombre del remitente encabeza su bloque.
+                                            if (chatId.startsWith("group_") && isGroupStart && !isMine && message.senderName.isNotBlank()) {
+                                                Text(
+                                                    message.senderName,
+                                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                                    color = MaterialTheme.colorScheme.primary,
+                                                    modifier = Modifier.padding(start = VividSpace.s, bottom = VividSpace.xxs)
+                                                )
+                                            }
                                             MessageBubble(
                                                 message = message,
                                                 isMine = isMine,
@@ -466,6 +504,7 @@ fun ChatScreen(
                                                     else android.widget.Toast.makeText(context, msgFinishRecording, android.widget.Toast.LENGTH_SHORT).show()
                                                 },
                                                 pauseMedia = viewerReelId != null,
+                                                chatId = chatId,
                                                 onResignImage = { msg -> viewModel.refreshImageUrl(msg.id, msg.imageKey) },
                                                 onResignVoice = { msg -> viewModel.refreshVoiceUrl(msg.id, msg.voiceKey) }
                                             )
@@ -539,7 +578,7 @@ fun ChatScreen(
                                 Spacer(modifier = Modifier.width(VividSpace.xs))
                                 if (messageText.isNotBlank()) {
                                     FilledIconButton(
-                                        enabled = receiverId.isNotBlank() && textSendPhase != TextSendPhase.SENDING,
+                                        enabled = (receiverId.isNotBlank() || chatId.startsWith("group_")) && textSendPhase != TextSendPhase.SENDING,
                                         onClick = {
                                             val text = messageText
                                             if (text.isNotBlank()) {
@@ -802,6 +841,29 @@ fun ChatScreen(
                     colors = ListItemDefaults.colors(containerColor = Color.Transparent)
                 )
                 ListItem(
+                    headlineContent = { Text("Encuesta") },
+                    supportingContent = { Text("Pregunta con dos opciones para votar") },
+                    leadingContent = { Icon(Icons.Filled.Poll, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
+                    modifier = Modifier.clip(VividExpressiveShapes.SmallCard).clickable {
+                        showAttachMenu = false
+                        pollQuestionInput = ""
+                        pollOptionAInput = ""
+                        pollOptionBInput = ""
+                        showPollDialog = true
+                    },
+                    colors = ListItemDefaults.colors(containerColor = Color.Transparent)
+                )
+                ListItem(
+                    headlineContent = { Text("Stickers") },
+                    supportingContent = { Text("Envía un emoji gigante") },
+                    leadingContent = { Icon(Icons.Filled.EmojiEmotions, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
+                    modifier = Modifier.clip(VividExpressiveShapes.SmallCard).clickable {
+                        showAttachMenu = false
+                        showStickerSheet = true
+                    },
+                    colors = ListItemDefaults.colors(containerColor = Color.Transparent)
+                )
+                ListItem(
                     headlineContent = { Text("Ver perfil") },
                     supportingContent = { Text("@$otherUserName") },
                     leadingContent = { Icon(Icons.Filled.Person, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
@@ -821,6 +883,150 @@ fun ChatScreen(
                     },
                     colors = ListItemDefaults.colors(containerColor = Color.Transparent)
                 )
+            }
+        }
+    }
+
+    if (showTtlDialog) {
+        AlertDialog(
+            onDismissRequest = { showTtlDialog = false },
+            title = { Text("Mensajes temporales") },
+            text = {
+                Column {
+                    Text(
+                        "Los mensajes nuevos se borrarán al caducar. Los ya enviados no cambian.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(Modifier.height(VividSpace.s))
+                    listOf(
+                        0L to "Desactivados",
+                        86_400L to "24 horas",
+                        604_800L to "7 días"
+                    ).forEach { (seconds, label) ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(VividExpressiveShapes.SmallCard)
+                                .clickable {
+                                    viewModel.setChatTtl(chatId, seconds)
+                                    showTtlDialog = false
+                                }
+                                .padding(vertical = VividSpace.xxs),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            RadioButton(
+                                selected = messageTtlSec == seconds,
+                                onClick = {
+                                    viewModel.setChatTtl(chatId, seconds)
+                                    showTtlDialog = false
+                                }
+                            )
+                            Text(label, style = MaterialTheme.typography.bodyLarge)
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showTtlDialog = false }) {
+                    Text(stringResource(R.string.action_cancel))
+                }
+            }
+        )
+    }
+
+    if (showPollDialog) {
+        AlertDialog(
+            onDismissRequest = { showPollDialog = false },
+            title = { Text("Nueva encuesta") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(VividSpace.xs)) {
+                    OutlinedTextField(
+                        value = pollQuestionInput,
+                        onValueChange = { pollQuestionInput = it.take(200) },
+                        label = { Text("Pregunta") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = pollOptionAInput,
+                        onValueChange = { pollOptionAInput = it.take(80) },
+                        label = { Text("Opción A") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = pollOptionBInput,
+                        onValueChange = { pollOptionBInput = it.take(80) },
+                        label = { Text("Opción B") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    enabled = pollQuestionInput.isNotBlank() && pollOptionAInput.isNotBlank() && pollOptionBInput.isNotBlank(),
+                    onClick = {
+                        viewModel.sendPollMessage(
+                            chatId, receiverId,
+                            pollQuestionInput.trim(), pollOptionAInput.trim(), pollOptionBInput.trim()
+                        )
+                        showPollDialog = false
+                    }
+                ) { Text("Enviar encuesta") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showPollDialog = false }) {
+                    Text(stringResource(R.string.action_cancel))
+                }
+            }
+        )
+    }
+
+    if (showStickerSheet) {
+        ModalBottomSheet(
+            onDismissRequest = { showStickerSheet = false },
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = VividSpace.m)
+                    .padding(bottom = VividSpace.l)
+                    .navigationBarsPadding()
+            ) {
+                Text(
+                    "Stickers",
+                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                    modifier = Modifier.padding(bottom = VividSpace.s)
+                )
+                val stickers = listOf(
+                    "😂", "🥰", "😍", "🤣", "😊", "🙏", "💕", "🔥", "👍", "👏", "🎉", "💯",
+                    "😎", "🤔", "😴", "🥺", "😭", "😡", "👀", "💪", "🫶", "❤️", "✨", "🌟",
+                    "🍿", "☕", "⚽", "🎮", "🎵", "📸", "🚀", "💸", "🎂", "🏆", "💡", "✅"
+                )
+                LazyVerticalGrid(
+                    columns = GridCells.Fixed(6),
+                    modifier = Modifier.fillMaxWidth().height(300.dp),
+                    horizontalArrangement = Arrangement.spacedBy(VividSpace.xxs),
+                    verticalArrangement = Arrangement.spacedBy(VividSpace.xxs)
+                ) {
+                    items(stickers) { emoji ->
+                        Box(
+                            modifier = Modifier
+                                .clip(VividExpressiveShapes.SmallCard)
+                                .clickable {
+                                    viewModel.sendStickerMessage(chatId, receiverId, emoji)
+                                    showStickerSheet = false
+                                }
+                                .padding(VividSpace.xxs),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(emoji, fontSize = 32.sp)
+                        }
+                    }
+                }
             }
         }
     }

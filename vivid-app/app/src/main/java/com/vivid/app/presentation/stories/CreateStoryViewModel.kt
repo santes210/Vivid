@@ -53,7 +53,8 @@ class CreateStoryViewModel @Inject constructor(
         audioUri: Uri? = null,
         // Overlays interactivos (dibujo/encuesta/enlace) como metadatos: en
         // vídeo no se queman, el visor los repinta encima del player.
-        overlays: List<StoryOverlay> = emptyList()
+        overlays: List<StoryOverlay> = emptyList(),
+        audience: String = "public"
     ) {
         viewModelScope.launch {
             try {
@@ -167,7 +168,8 @@ class CreateStoryViewModel @Inject constructor(
                     thumbnailUrl = thumbUrl,
                     caption = caption,
                     storageKey = videoKey,
-                    overlays = overlays
+                    overlays = overlays,
+                    audience = audience
                 )
 
                 _state.value = CreateStoryUiState.Success
@@ -188,14 +190,14 @@ class CreateStoryViewModel @Inject constructor(
         } catch (_: Exception) { 0L }
     }
 
-    fun publishPhotoStory(context: Context, photoUri: Uri, caption: String) {
+    fun publishPhotoStory(context: Context, photoUri: Uri, caption: String, audience: String = "public") {
         viewModelScope.launch {
             try {
                 val user = auth.currentUser
                     ?: throw IllegalStateException("No hay sesión")
                 _state.value = CreateStoryUiState.Uploading(0)
 
-                val result = uploadStoryWithCompression(context, photoUri, caption, storage)
+                val result = uploadStoryWithCompression(context, photoUri, caption, storage, audience)
                 if (result.isSuccess) {
                     _state.value = CreateStoryUiState.Success
                 } else {
@@ -213,7 +215,8 @@ class CreateStoryViewModel @Inject constructor(
         thumbnailUrl: String,
         caption: String,
         storageKey: String,
-        overlays: List<StoryOverlay> = emptyList()
+        overlays: List<StoryOverlay> = emptyList(),
+        audience: String = "public"
     ) {
         val now = System.currentTimeMillis()
         val expiresAt = now + 24 * 60 * 60 * 1000L
@@ -241,6 +244,7 @@ class CreateStoryViewModel @Inject constructor(
             "storageKey" to storageKey,
             "caption" to caption.trim(),
             "type" to if (isVideo) "video" else "photo",
+            "audience" to audience,
             "isPrivate" to isPrivate,
             "createdAt" to now,
             "expiresAt" to expiresAt,
@@ -310,7 +314,8 @@ class CreateStoryViewModel @Inject constructor(
                 expiresAt = story.expiresAt,
                 isPrivate = story.isPrivate,
                 storageKey = story.storageKey,
-                cachedAt = now
+                cachedAt = now,
+                audience = story.audience
             )
         })
     }
@@ -344,7 +349,8 @@ class CreateStoryViewModel @Inject constructor(
                 expiresAt = entity.expiresAt,
                 isPrivate = entity.isPrivate,
                 storageKey = entity.storageKey,
-                hasUnseenStory = true
+                hasUnseenStory = true,
+                audience = entity.audience
             )
         }
 

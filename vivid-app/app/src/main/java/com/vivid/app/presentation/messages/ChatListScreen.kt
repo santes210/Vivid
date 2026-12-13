@@ -8,12 +8,14 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Email
+import androidx.compose.material.icons.filled.GroupAdd
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Star
@@ -121,6 +123,36 @@ fun ChatListScreen(onChatClick: (chatId: String, otherUserId: String, otherUserN
 
     // Search & Category states
     var searchQuery by remember { mutableStateOf("") }
+    // Creación de grupos: nombre + selección múltiple de seguidos.
+    var showCreateGroup by remember { mutableStateOf(false) }
+    var groupNameInput by remember { mutableStateOf("") }
+    var groupMemberIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var groupCandidates by remember { mutableStateOf<List<Triple<String, String, String>>>(emptyList()) }
+    var creatingGroup by remember { mutableStateOf(false) }
+    val chatRepository = remember {
+        dagger.hilt.android.EntryPointAccessors.fromApplication(
+            appContext,
+            com.vivid.app.di.VividCacheEntryPoint::class.java
+        ).chatRepository()
+    }
+    LaunchedEffect(showCreateGroup, currentUserId) {
+        if (showCreateGroup && currentUserId.isNotBlank()) {
+            val followingIds = runCatching {
+                db.collection("users").document(currentUserId)
+                    .collection("following").get().await().documents.map { it.id }
+            }.getOrDefault(emptyList())
+            groupCandidates = followingIds.mapNotNull { memberId ->
+                val userDoc = runCatching {
+                    db.collection("users").document(memberId).get().await()
+                }.getOrNull() ?: return@mapNotNull null
+                Triple(
+                    memberId,
+                    userDoc.getString("username").orEmpty(),
+                    userDoc.getString("displayName").orEmpty()
+                )
+            }
+        }
+    }
     var selectedTab by remember { mutableIntStateOf(0) } // 0 = Todos, 1 = No leídos, 2 = Activos
     val tabs = listOf("Todos", "No leídos", "Activos")
 
@@ -143,10 +175,15 @@ fun ChatListScreen(onChatClick: (chatId: String, otherUserId: String, otherUserN
 
                     val previews = snapshot?.documents.orEmpty().mapNotNull { doc ->
                         val participants = doc.get("participants") as? List<*> ?: emptyList<Any>()
-                        val otherUserId = participants
+                        val groupName = doc.getString("groupName").orEmpty()
+                        val isGroup = groupName.isNotBlank() || participants.size > 2
+                        val firstOtherId = participants
                             .mapNotNull { it as? String }
                             .firstOrNull { it != currentUserId }
                             ?: return@mapNotNull null
+                        // En grupo no hay "otro usuario": receiverId vacío y
+                        // título = groupName (ChatScreen lo usa como cabecera).
+                        val otherUserId = if (isGroup) "" else firstOtherId
 
                         val participantNames = doc.get("participantNames") as? Map<*, *>
                         val participantAvatars = doc.get("participantAvatars") as? Map<*, *>
@@ -164,7 +201,11 @@ fun ChatListScreen(onChatClick: (chatId: String, otherUserId: String, otherUserN
                         ChatPreview(
                             chatId = doc.id,
                             otherUserId = otherUserId,
-                            otherUserName = participantNames?.get(otherUserId) as? String ?: "Usuario",
+                            otherUserName = if (isGroup) {
+                                groupName.ifBlank { "Grupo" }
+                            } else {
+                                participantNames?.get(firstOtherId) as? String ?: "Usuario"
+                            },
                             lastMessage = when {
                                 lastMessageRaw.isNotBlank() -> lastMessageRaw
                                 lastMessageType == "image" -> "Imagen"
@@ -173,8 +214,8 @@ fun ChatListScreen(onChatClick: (chatId: String, otherUserId: String, otherUserN
                             lastMessageSenderId = lastSenderId,
                             lastMessageType = lastMessageType ?: "text",
                             timestamp = doc.getLong("lastTimestamp") ?: 0L,
-                            avatarUrl = participantAvatars?.get(otherUserId) as? String ?: "",
-                            avatarBase64 = participantAvatarBase64s?.get(otherUserId) as? String ?: "",
+                            avatarUrl = if (isGroup) "" else participantAvatars?.get(firstOtherId) as? String ?: "",
+                            avatarBase64 = if (isGroup) "" else participantAvatarBase64s?.get(firstOtherId) as? String ?: "",
                             unreadCount = unreadCount,
                             isOnline = presenceByUserId[otherUserId] == true
                         )
@@ -208,7 +249,7 @@ fun ChatListScreen(onChatClick: (chatId: String, otherUserId: String, otherUserN
                     // Presencia: 1 query por lote de 10 (whereIn) en vez de 1 query por usuario.
                     // Con caché de 60s para no re-consultar en cada evento del snapshot.
                     val now = System.currentTimeMillis()
-                    val neededIds = previews.map { it.otherUserId }.distinct().toSet()
+                    val neededIds = previews.map { it.otherUserId }.filter { it.isNotBlank() }.distinct().toSet()
                     val missingIds = neededIds - cachedPresence.keys
                     val cacheStale = now - lastPresenceFetch > 60_000
 
@@ -271,7 +312,12 @@ fun ChatListScreen(onChatClick: (chatId: String, otherUserId: String, otherUserN
                 ),
                 // El Scaffold de navegación ya aplica safeDrawing: no
                 // re-consumir los top insets (doble padding de status bar).
-                windowInsets = WindowInsets(0, 0, 0, 0)
+                windowInsets = WindowInsets(0, 0, 0, 0),
+                actions = {
+                    IconButton(onClick = { showCreateGroup = true }) {
+                        Icon(Icons.Default.GroupAdd, contentDescription = "Nuevo grupo")
+                    }
+                }
             )
         },
         containerColor = MaterialTheme.colorScheme.background
@@ -413,6 +459,105 @@ fun ChatListScreen(onChatClick: (chatId: String, otherUserId: String, otherUserN
                 }
             }
         }
+    }
+
+    if (showCreateGroup) {
+        AlertDialog(
+            onDismissRequest = { if (!creatingGroup) showCreateGroup = false },
+            title = { Text("Nuevo grupo") },
+            text = {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    OutlinedTextField(
+                        value = groupNameInput,
+                        onValueChange = { groupNameInput = it.take(60) },
+                        label = { Text("Nombre del grupo") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Spacer(Modifier.height(VividSpace.xs))
+                    Text(
+                        "${groupMemberIds.size} seleccionado(s) · tú + ellos (máx. 49)",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(Modifier.height(VividSpace.xs))
+                    if (groupCandidates.isEmpty()) {
+                        Text(
+                            "No sigues a nadie todavía. Sigue a alguien y podrás crear un grupo.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    } else {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(max = 300.dp)
+                                .verticalScroll(androidx.compose.foundation.rememberScrollState())
+                        ) {
+                            groupCandidates.forEach { (memberId, username, displayName) ->
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable {
+                                            groupMemberIds = if (memberId in groupMemberIds) {
+                                                groupMemberIds - memberId
+                                            } else {
+                                                groupMemberIds + memberId
+                                            }
+                                        }
+                                        .padding(vertical = VividSpace.xxs),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Checkbox(
+                                        checked = memberId in groupMemberIds,
+                                        onCheckedChange = { checked ->
+                                            groupMemberIds = if (checked) groupMemberIds + memberId else groupMemberIds - memberId
+                                        }
+                                    )
+                                    Spacer(Modifier.width(VividSpace.xs))
+                                    Column {
+                                        Text(displayName.ifBlank { username }, style = MaterialTheme.typography.bodyLarge)
+                                        Text("@$username", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    enabled = groupNameInput.isNotBlank() && groupMemberIds.isNotEmpty() && !creatingGroup,
+                    onClick = {
+                        creatingGroup = true
+                        scope.launch {
+                            val name = groupNameInput.trim()
+                            runCatching {
+                                chatRepository.createGroupChat(name, groupMemberIds.toList())
+                            }.onSuccess { newChatId ->
+                                creatingGroup = false
+                                showCreateGroup = false
+                                groupNameInput = ""
+                                groupMemberIds = emptySet()
+                                onChatClick(newChatId, "", name)
+                            }.onFailure { error ->
+                                creatingGroup = false
+                                android.widget.Toast.makeText(
+                                    appContext,
+                                    error.message ?: "No se pudo crear el grupo",
+                                    android.widget.Toast.LENGTH_LONG
+                                ).show()
+                            }
+                        }
+                    }
+                ) { Text(if (creatingGroup) "Creando…" else "Crear grupo") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showCreateGroup = false }, enabled = !creatingGroup) {
+                    Text(stringResource(R.string.action_cancel))
+                }
+            }
+        )
     }
 }
 

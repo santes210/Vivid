@@ -21,5 +21,7 @@ data class StoryEntity(
     val isPrivate: Boolean = false,
     val storageKey: String = "",
     val viewersCount: Int = 0,
-    val cachedAt: Long = System.currentTimeMillis()
+    val cachedAt: Long = System.currentTimeMillis(),
+    // "public" | "close_friends": audiencia extra sobre la privacidad de cuenta.
+    val audience: String = "public"
 )

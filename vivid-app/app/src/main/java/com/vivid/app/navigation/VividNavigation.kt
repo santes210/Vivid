@@ -197,10 +197,13 @@ fun VividNavigation(
                 ?.firstOrNull { it != currentUserId }
                 .orEmpty()
             val participantNames = chatDoc?.get("participantNames") as? Map<*, *>
-            val otherUserName = participantNames?.get(otherUserId) as? String ?: "Usuario"
+            val groupName = chatDoc?.getString("groupName").orEmpty()
+            val otherUserName = groupName.ifBlank {
+                participantNames?.get(otherUserId) as? String ?: "Usuario"
+            }
 
             navController.navigate(
-                "chat/${Uri.encode(deepLinkChatId)}/${Uri.encode(otherUserId)}/${Uri.encode(otherUserName)}"
+                "chat/${Uri.encode(deepLinkChatId)}/${Uri.encode(otherUserId.ifBlank { "-" })}/${Uri.encode(otherUserName)}"
             ) {
                 popUpTo(Screen.Feed.route)
             }
@@ -514,7 +517,7 @@ fun VividNavigation(
                     },
                     onNavigateToChat = { chatId, receiverId, receiverName ->
                         navController.navigate(
-                            "chat/${Uri.encode(chatId)}/${Uri.encode(receiverId)}/${Uri.encode(receiverName)}"
+                            "chat/${Uri.encode(chatId)}/${Uri.encode(receiverId.ifBlank { "-" })}/${Uri.encode(receiverName)}"
                         ) { launchSingleTop = true }
                     }
                 )
@@ -536,7 +539,7 @@ fun VividNavigation(
                     },
                     onNavigateToChat = { chatId, receiverId, receiverName ->
                         navController.navigate(
-                            "chat/${Uri.encode(chatId)}/${Uri.encode(receiverId)}/${Uri.encode(receiverName)}"
+                            "chat/${Uri.encode(chatId)}/${Uri.encode(receiverId.ifBlank { "-" })}/${Uri.encode(receiverName)}"
                         )
                     }
                 )
@@ -628,7 +631,7 @@ fun VividNavigation(
             composable(Screen.Messages.route) {
                 ChatListScreen(onChatClick = { chatId, receiverId, receiverName ->
                     navController.navigate(
-                        "chat/${Uri.encode(chatId)}/${Uri.encode(receiverId)}/${Uri.encode(receiverName)}"
+                        "chat/${Uri.encode(chatId)}/${Uri.encode(receiverId.ifBlank { "-" })}/${Uri.encode(receiverName)}"
                     )
                 })
             }
@@ -664,7 +667,7 @@ fun VividNavigation(
                 )
             ) { backStackEntry ->
                 val chatId = backStackEntry.arguments?.getString("chatId") ?: ""
-                val receiverId = backStackEntry.arguments?.getString("receiverId") ?: ""
+                val receiverId = backStackEntry.arguments?.getString("receiverId")?.takeIf { it != "-" } ?: ""
                 val receiverName = backStackEntry.arguments?.getString("receiverName") ?: "Usuario"
                 ChatScreen(
                     chatId = chatId,

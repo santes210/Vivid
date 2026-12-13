@@ -40,8 +40,13 @@ import java.util.Locale
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.firestore.FieldValue
+import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.SetOptions
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.tasks.await
 
 @Composable
 internal fun RecordingBar(durationMs: Long, onCancel: () -> Unit, onSend: () -> Unit) {
@@ -170,7 +175,8 @@ fun MessageBubble(
     onResignVoice: (Message) -> Unit = {},
     onOpenReel: (String) -> Unit = {},
     onOpenPost: (String) -> Unit = {},
-    pauseMedia: Boolean = false
+    pauseMedia: Boolean = false,
+    chatId: String = ""
 ) {
     val sharedReelId = remember(message.text) {
         com.vivid.app.presentation.reels.ReelLinks.fromMessage(message.text)
@@ -196,6 +202,16 @@ fun MessageBubble(
                         when (message.type) {
                             "image" -> ImageMessageContent(message = message, isMine = isMine, onImageClick = onImageClick, onResignImage = onResignImage, onLongPress = onLongPress, onDoubleTap = onDoubleTap)
                             "voice" -> VoiceMessageContent(message = message, isMine = isMine, onResignVoice = onResignVoice, playbackAllowed = !pauseMedia)
+                            "sticker" -> Column {
+                                Text(
+                                    text = message.text,
+                                    fontSize = 72.sp,
+                                    lineHeight = 80.sp
+                                )
+                                Spacer(Modifier.height(3.dp))
+                                MessageMetaRow(message = message, isMine = isMine)
+                            }
+                            "poll" -> PollMessageContent(message = message, chatId = chatId, isMine = isMine)
                             "story_reply" -> StoryReplyContent(message = message, isMine = isMine)
                             else -> Column {
                                 val sharedNote = remember(message.text) {
@@ -251,6 +267,95 @@ internal fun ImageMessageContent(message: Message, isMine: Boolean, onImageClick
                 modifier = Modifier.fillMaxSize(),
                 onError = { if (message.imageKey.isNotBlank() && !resignAttempted) { resignAttempted = true; onResignImage(message) } }
             )
+        }
+        Spacer(Modifier.height(3.dp))
+        MessageMetaRow(message = message, isMine = isMine)
+    }
+}
+
+@Composable
+internal fun PollMessageContent(message: Message, chatId: String, isMine: Boolean) {
+    val db = remember { FirebaseFirestore.getInstance() }
+    val currentUserId = remember { FirebaseAuth.getInstance().currentUser?.uid.orEmpty() }
+    val scope = rememberCoroutineScope()
+    var votesA by remember(message.id) { mutableIntStateOf(0) }
+    var votesB by remember(message.id) { mutableIntStateOf(0) }
+    var myChoice by remember(message.id) { mutableIntStateOf(-1) }
+
+    DisposableEffect(message.id, chatId) {
+        if (chatId.isBlank()) {
+            onDispose { }
+        } else {
+            val registration = db.collection("chats").document(chatId)
+                .collection("messages").document(message.id)
+                .collection("pollVotes")
+                .addSnapshotListener { snap, error ->
+                    if (error != null || snap == null) return@addSnapshotListener
+                    var totalA = 0
+                    var totalB = 0
+                    var mine = -1
+                    for (doc in snap.documents) {
+                        val choice = (doc.getLong("choice") ?: 0L).toInt()
+                        if (choice == 0) totalA++ else if (choice == 1) totalB++
+                        if (doc.id == currentUserId) mine = choice
+                    }
+                    votesA = totalA
+                    votesB = totalB
+                    myChoice = mine
+                }
+            onDispose { registration.remove() }
+        }
+    }
+
+    fun optionLabel(label: String, votes: Int): String {
+        val total = votesA + votesB
+        if (total == 0) return label
+        val pct = (votes * 100 + total / 2) / total
+        return "$label · $pct%"
+    }
+
+    Column(modifier = Modifier.widthIn(min = 200.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Filled.Poll, contentDescription = null, modifier = Modifier.size(16.dp))
+            Spacer(Modifier.width(VividSpace.xxs))
+            Text(
+                text = message.pollQuestion.ifBlank { message.text },
+                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
+            )
+        }
+        Spacer(Modifier.height(VividSpace.xxs))
+        listOf(message.pollOptionA to 0, message.pollOptionB to 1).forEach { (label, choice) ->
+            val selected = myChoice == choice
+            Surface(
+                shape = VividExpressiveShapes.ChipSelected,
+                color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainer,
+                contentColor = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = VividSpace.xxs)
+                    .clickable(enabled = chatId.isNotBlank() && currentUserId.isNotBlank()) {
+                        scope.launch {
+                            runCatching {
+                                db.collection("chats").document(chatId)
+                                    .collection("messages").document(message.id)
+                                    .collection("pollVotes").document(currentUserId)
+                                    .set(
+                                        mapOf(
+                                            "choice" to choice.toLong(),
+                                            "createdAt" to FieldValue.serverTimestamp()
+                                        ),
+                                        SetOptions.merge()
+                                    ).await()
+                            }
+                        }
+                    }
+            ) {
+                Text(
+                    optionLabel(label, if (choice == 0) votesA else votesB),
+                    modifier = Modifier.padding(horizontal = VividSpace.s, vertical = VividSpace.xxs),
+                    style = MaterialTheme.typography.bodyMedium
+                )
+            }
         }
         Spacer(Modifier.height(3.dp))
         MessageMetaRow(message = message, isMine = isMine)

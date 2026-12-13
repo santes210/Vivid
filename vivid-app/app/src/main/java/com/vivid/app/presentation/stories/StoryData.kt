@@ -36,7 +36,10 @@ data class Story(
     // Overlays interactivos persistidos como metadatos (SOLO en stories de
     // vídeo: en foto van quemados en el bitmap). Vacío en stories legacy y
     // en las leídas desde la caché Room (la entidad no los guarda).
-    val overlays: List<StoryOverlay> = emptyList()
+    val overlays: List<StoryOverlay> = emptyList(),
+    // "public" | "close_friends": si es close_friends solo el autor y su
+    // lista closeFriends pueden verla (además de la privacidad de cuenta).
+    val audience: String = "public"
 )
 
 /** Overlay → mapa Firestore (números como Double para tolerar Long/Double al leer). */
@@ -173,6 +176,14 @@ suspend fun buildVisibleStories(
         val canView = userId == currentUserId || !isPrivate || followingIds.contains(userId)
         if (!canView) return@mapNotNull null
 
+        // Audiencia "mejores amigos": solo el autor y su lista closeFriends.
+        val audience = doc.getString("audience") ?: "public"
+        if (audience == "close_friends" && userId != currentUserId) {
+            val authorCloseFriends = (userData["closeFriends"] as? List<*>)
+                ?.mapNotNull { it as? String }.orEmpty()
+            if (currentUserId !in authorCloseFriends) return@mapNotNull null
+        }
+
         Story(
             id = doc.id,
             userId = userId,
@@ -195,7 +206,8 @@ suspend fun buildVisibleStories(
             storageKey = doc.getString("storageKey").orEmpty(),
             hasUnseenStory = true,
             highlighted = doc.getBoolean("highlighted") == true,
-            overlays = parseStoryOverlays(doc)
+            overlays = parseStoryOverlays(doc),
+            audience = doc.getString("audience") ?: "public"
         )
     }
 
@@ -228,7 +240,8 @@ suspend fun uploadStoryWithCompression(
     context: Context,
     uri: Uri,
     caption: String,
-    storage: com.vivid.app.data.storage.StorageProvider? = null
+    storage: com.vivid.app.data.storage.StorageProvider? = null,
+    audience: String = "public"
 ): Result<String> = withContext(Dispatchers.IO) {
     try {
         val auth = FirebaseAuth.getInstance()
@@ -279,6 +292,7 @@ suspend fun uploadStoryWithCompression(
             "thumbnailUrl" to mediaUrl,
             "caption" to caption,
             "type" to "photo",
+            "audience" to audience,
             "isPrivate" to isPrivate,
             "createdAt" to now,
             "expiresAt" to now + STORY_DURATION_MILLIS,

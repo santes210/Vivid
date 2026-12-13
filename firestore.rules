@@ -60,6 +60,17 @@ service cloud.firestore {
       return canReadOwnedContent(reel.userId, reel.get('isPrivate', true));
     }
 
+    // Story con audiencia "close_friends": además de la privacidad de la
+    // cuenta, solo el autor y su lista closeFriends pueden leerla. En list
+    // esta comprobación NO es demostrable por la query (get() al autor), así
+    // que el cliente descarta las close_friends ajenas de los listados.
+    function canReadStoryData(story) {
+      return canReadOwnedContent(story.userId, story.get('isPrivate', true))
+        && (request.auth.uid == story.userId
+          || story.get('audience', 'public') != 'close_friends'
+          || request.auth.uid in get(/databases/$(database)/documents/users/$(story.userId)).data.get('closeFriends', []));
+    }
+
     // Claves que cambian en este update.
     function changedKeys() {
       return request.resource.data.diff(resource.data).changedKeys();
@@ -277,7 +288,8 @@ service cloud.firestore {
     //  Stories
     // ─────────────────────────────────────────────────
     match /stories/{storyId} {
-      allow read: if canReadOwnedContent(resource.data.userId, resource.data.get('isPrivate', true));
+      allow get: if canReadStoryData(resource.data);
+      allow list: if canReadOwnedContent(resource.data.userId, resource.data.get('isPrivate', true));
       allow create: if signedIn()
         && request.resource.data.userId == request.auth.uid
         && matchesAuthorPrivacy(request.auth.uid, request.resource.data.isPrivate);
@@ -298,7 +310,7 @@ service cloud.firestore {
       match /comments/{commentId} {
         function canComment() {
           let story = get(/databases/$(database)/documents/stories/$(storyId)).data;
-          return canReadOwnedContent(story.userId, story.get('isPrivate', true))
+          return canReadStoryData(story)
             && story.get('expiresAt', 0) > request.time.toMillis();
         }
         allow read: if canComment();
@@ -318,13 +330,11 @@ service cloud.firestore {
       match /viewers/{viewerId} {
         allow read: if (isUser(viewerId)
           || get(/databases/$(database)/documents/stories/$(storyId)).data.userId == request.auth.uid)
-          && canReadOwnedContent(
-          get(/databases/$(database)/documents/stories/$(storyId)).data.userId,
-          get(/databases/$(database)/documents/stories/$(storyId)).data.get('isPrivate', true)
+          && canReadStoryData(
+          get(/databases/$(database)/documents/stories/$(storyId)).data
         );
-        allow create, update: if canReadOwnedContent(
-            get(/databases/$(database)/documents/stories/$(storyId)).data.userId,
-            get(/databases/$(database)/documents/stories/$(storyId)).data.get('isPrivate', true)
+        allow create, update: if canReadStoryData(
+            get(/databases/$(database)/documents/stories/$(storyId)).data
           ) && isUser(viewerId)
           && request.resource.data.get('uid', viewerId) == viewerId
           && request.resource.data.get('liked', false) is bool;
@@ -337,8 +347,7 @@ service cloud.firestore {
       match /pollVotes/{voterId} {
         function canReadPoll() {
           let story = get(/databases/$(database)/documents/stories/$(storyId)).data;
-          return signedIn()
-            && canReadOwnedContent(story.userId, story.get('isPrivate', true))
+          return canReadStoryData(story)
             && story.get('expiresAt', 0) > request.time.toMillis();
         }
         allow read: if canReadPoll();
@@ -436,8 +445,10 @@ service cloud.firestore {
     // ─────────────────────────────────────────────────
     match /chats/{chatId} {
   function hasValidParticipants(data) {
+    // DM: exactamente 2. Grupo: 2..50 (creado por createGroupChat con id group_*).
     return data.participants is list
-      && data.participants.size() == 2;
+      && data.participants.size() >= 2
+      && data.participants.size() <= 50;
   }
 
     // OJO: no comprobar `participants is list` aquí. Las queries de lista
@@ -528,7 +539,7 @@ service cloud.firestore {
       && request.resource.data.senderId == request.auth.uid
       && request.resource.data.receiverId in resultingChatParticipants()
       && request.resource.data.get('type', 'text')
-        in ['text', 'image', 'voice', 'story_reply'];
+        in ['text', 'image', 'voice', 'story_reply', 'poll', 'sticker'];
 
     allow update: if inExistingChat() && (
       onlyChanges([
@@ -553,6 +564,23 @@ service cloud.firestore {
 
     allow delete: if inExistingChat()
       && resource.data.senderId == request.auth.uid;
+
+    // Votos de las encuestas de chat: un voto por participante ({choice, createdAt}).
+    match /pollVotes/{voterId} {
+      function isChatParticipant() {
+        return signedIn()
+          && exists(chatPath())
+          && request.auth.uid in get(chatPath()).data.participants;
+      }
+      allow read: if isChatParticipant();
+      allow create, update: if isChatParticipant()
+        && isUser(voterId)
+        && request.resource.data.keys().hasOnly(['choice', 'createdAt'])
+        && request.resource.data.choice is int
+        && request.resource.data.choice in [0, 1]
+        && request.resource.data.createdAt == request.time;
+      allow delete: if isUser(voterId);
+    }
   }
 }
 

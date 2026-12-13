@@ -19,8 +19,23 @@ data class Message(
     val replyToStoryId: String = "",
     // Última edición (0L = nunca editado). Solo mensajes de texto editables.
     // No se persiste en Room para no forzar migración; vive en Firestore.
-    val lastEditedAt: Long = 0L
+    val lastEditedAt: Long = 0L,
+    // Mensajes temporales: 0 = sin caducidad; si >0 el cliente oculta el
+    // mensaje al vencer (el TTL vive en el doc del chat: messageTtlSec).
+    val expiresAt: Long = 0L,
+    // Encuesta de chat (type=poll): pregunta y dos opciones. Los votos
+    // viven en chats/{id}/messages/{id}/pollVotes/{uid} (choice 0|1).
+    val pollQuestion: String = "",
+    val pollOptionA: String = "",
+    val pollOptionB: String = "",
+    // Nombre visible del remitente (grupos): se escribe al enviar y viaja
+    // en el doc; en DM queda vacío y la UI no lo muestra.
+    val senderName: String = ""
 ) {
+
+    /** True si el mensaje temporal ya caducó a [now]. */
+    fun isExpired(now: Long = System.currentTimeMillis()): Boolean =
+        expiresAt in 1..now
     /** True si el mensaje fue editado al menos una vez. */
     val isEdited: Boolean get() = lastEditedAt > 0L
 
