@@ -304,7 +304,7 @@ kotlin {
 }
 
 dependencies {
-    implementation("com.google.zxing:core:3.5.3")
+    implementation(libs.zxing.core)
     // TODO [KMP]: Cuando los repositorios Android migren a las interfaces
     // del módulo shared, descomentar esta línea:
     // implementation(project(":shared"))
@@ -312,7 +312,7 @@ dependencies {
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.core.splashscreen)
     implementation(libs.androidx.lifecycle.runtime.ktx)
-    implementation("androidx.work:work-runtime-ktx:2.10.1")
+    implementation(libs.androidx.work.runtime.ktx)
     implementation(libs.androidx.activity.compose)
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.ui)
@@ -381,23 +381,30 @@ dependencies {
     implementation(libs.androidx.media3.datasource)
     implementation(libs.androidx.media3.database)
 
-    implementation("com.squareup.okhttp3:okhttp:4.12.0")
-    implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.3")
+    implementation(libs.okhttp)
+    implementation(libs.kotlinx.serialization.json)
 
-    implementation("com.otaliastudios:transcoder:0.10.5")
+    implementation(libs.transcoder)
 
-    testImplementation("junit:junit:4.13.2")
-    testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.9.0")
-    testImplementation("io.mockk:mockk:1.13.13")
-    testImplementation("app.cash.turbine:turbine:1.2.0")
+    testImplementation(libs.junit)
+    testImplementation(libs.kotlinx.coroutines.test)
+    testImplementation(libs.mockk)
+    testImplementation(libs.turbine)
+    // Servidor HTTP falso (misma versión que OkHttp) para tests de red del
+    // WorkerStorageProvider/PushSender sin tocar la red real.
+    testImplementation(libs.mockwebserver)
+    // TestDriver de WorkManager para probar PushNotificationWorker.
+    testImplementation(libs.androidx.work.testing)
     testImplementation(libs.room.testing)
     testImplementation(libs.androidx.paging.common)
 
-    androidTestImplementation("androidx.test.ext:junit:1.2.1")
-    androidTestImplementation("androidx.test.espresso:espresso-core:3.6.1")
+    androidTestImplementation(libs.androidx.test.ext.junit)
+    androidTestImplementation(libs.androidx.espresso.core)
     androidTestImplementation(platform(libs.androidx.compose.bom))
     androidTestImplementation(libs.androidx.ui.test.junit4)
     androidTestImplementation(libs.room.testing)
     debugImplementation(libs.androidx.ui.tooling)
     debugImplementation(libs.androidx.ui.test.manifest)
+    // Detección de fugas de memoria solo en builds debug (no va en release).
+    debugImplementation(libs.leakcanary.android)
 }
