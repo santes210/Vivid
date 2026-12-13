@@ -115,6 +115,9 @@ private fun FeedContent(
     val reportReasonInappropriate = stringResource(R.string.report_reason_inappropriate)
     val msgReportEmailOpened = stringResource(R.string.report_email_opened)
     val msgReportNoEmailApp = stringResource(R.string.report_no_email_app)
+    val msgUndo = stringResource(R.string.action_undo)
+    val msgDiscoveryHidden = stringResource(R.string.discovery_hidden_info)
+    val msgDiscoveryMutedTemplate = stringResource(R.string.discovery_muted_info, "%1\$s")
     val feedErrorPrefixTemplate = stringResource(R.string.feed_error_prefix, "%1\$s")
     val (discovery, discoveryStore) = rememberFeedPreferences(currentUserId)
     var showResetDiscovery by remember(currentUserId) { mutableStateOf(false) }
@@ -631,8 +634,22 @@ private fun FeedContent(
             }
             VividOfflineBannerHost()
             if (discovery.hiddenPosts.isNotEmpty() || discovery.mutedAuthors.isNotEmpty()) {
-                TextButton(onClick = { showResetDiscovery = true }) {
-                    Text(stringResource(R.string.discovery_manage))
+                FilledTonalButton(
+                    onClick = { showResetDiscovery = true },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = VividSpace.s, vertical = VividSpace.xxs),
+                    shape = MaterialTheme.shapes.large
+                ) {
+                    Icon(Icons.Default.Tune, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(VividSpace.xs))
+                    Text(
+                        stringResource(
+                            R.string.discovery_manage_button,
+                            discovery.hiddenPosts.size,
+                            discovery.mutedAuthors.size
+                        )
+                    )
                 }
             }
 
@@ -711,8 +728,32 @@ private fun FeedContent(
                                         onToggleLike = onToggleLike,
                                         onShare = onSharePost,
                                         onReportPost = onReportPost,
-                                        onNotInterested = { discoveryStore.hide(it.id) },
-                                        onMuteAuthor = { discoveryStore.mute(it.userId) },
+                                        onNotInterested = { post ->
+                                            discoveryStore.hide(post.id)
+                                            scope.launch {
+                                                val result = snackbarHostState.showSnackbar(
+                                                    message = msgDiscoveryHidden,
+                                                    actionLabel = msgUndo,
+                                                    duration = SnackbarDuration.Short
+                                                )
+                                                if (result == SnackbarResult.ActionPerformed) {
+                                                    discoveryStore.unhide(post.id)
+                                                }
+                                            }
+                                        },
+                                        onMuteAuthor = { post ->
+                                            discoveryStore.mute(post.userId)
+                                            scope.launch {
+                                                val result = snackbarHostState.showSnackbar(
+                                                    message = String.format(msgDiscoveryMutedTemplate, post.username),
+                                                    actionLabel = msgUndo,
+                                                    duration = SnackbarDuration.Short
+                                                )
+                                                if (result == SnackbarResult.ActionPerformed) {
+                                                    discoveryStore.unmute(post.userId)
+                                                }
+                                            }
+                                        },
                                         onImageUrlExpired = onImageUrlExpired,
                                         onMusicUrlExpired = onMusicUrlExpired,
                                         onVideoUrlExpired = onVideoUrlExpired,

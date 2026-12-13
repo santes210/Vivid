@@ -480,6 +480,17 @@
     <string name="discovery_manage">Home preferences</string>
     <string name="discovery_reset">Reset</string>
     <string name="discovery_reset_explanation">Hidden posts and muted accounts will appear in Home again. These preferences are saved for your account on this device only. They do not affect who you follow or messages.</string>
+    <string name="action_undo">Undo</string>
+    <string name="discovery_hidden_info">Post hidden. It will not appear in your Home again.</string>
+    <string name="discovery_muted_info">Account %1$s muted in your Home.</string>
+    <string name="discovery_manage_button">Manage Home (%1$d hidden · %2$d muted)</string>
+    <string name="settings_discovery_title">Home discovery</string>
+    <string name="settings_discovery_hidden">Hidden posts</string>
+    <string name="settings_discovery_muted">Muted accounts</string>
+    <string name="settings_discovery_unmute">Unmute</string>
+    <string name="settings_discovery_reset_all">Reset discovery</string>
+    <string name="settings_discovery_none">Nothing hidden or muted</string>
+    <string name="settings_discovery_reset_done">Discovery reset</string>
     <string name="feed_for_you_tab">For you</string>
     <string name="feed_following_tab">Following</string>
     <string name="feed_following_empty">No posts to show from the accounts you follow. Follow more people or refresh for updates.</string>

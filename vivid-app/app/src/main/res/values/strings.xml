@@ -496,6 +496,17 @@
     <string name="discovery_manage">Preferencias de Inicio</string>
     <string name="discovery_reset">Restablecer</string>
     <string name="discovery_reset_explanation">Volverás a ver las publicaciones ocultas y las cuentas silenciadas en Inicio. Estas preferencias se guardan para tu cuenta solo en este dispositivo. No afectan a quién sigues ni a los mensajes.</string>
+    <string name="action_undo">Deshacer</string>
+    <string name="discovery_hidden_info">Publicación oculta. No volverá a salir en tu Inicio.</string>
+    <string name="discovery_muted_info">Cuenta de %1$s silenciada en tu Inicio.</string>
+    <string name="discovery_manage_button">Gestionar Inicio (%1$d ocultas · %2$d silenciadas)</string>
+    <string name="settings_discovery_title">Descubrimiento en Inicio</string>
+    <string name="settings_discovery_hidden">Publicaciones ocultas</string>
+    <string name="settings_discovery_muted">Cuentas silenciadas</string>
+    <string name="settings_discovery_unmute">Dejar de silenciar</string>
+    <string name="settings_discovery_reset_all">Restablecer descubrimiento</string>
+    <string name="settings_discovery_none">Nada oculto ni silenciado</string>
+    <string name="settings_discovery_reset_done">Descubrimiento restablecido</string>
     <string name="feed_for_you_tab">Para ti</string>
     <string name="feed_following_tab">Siguiendo</string>
     <string name="feed_following_empty">No hay publicaciones para mostrar de las cuentas que sigues. Sigue a más personas o actualiza para ver novedades.</string>

@@ -21,6 +21,8 @@ internal class FeedPreferencesStore(context: Context, uid: String) {
     )
     fun hide(id: String) = put("hiddenPosts", read().hiddenPosts + id)
     fun mute(id: String) = put("mutedAuthors", read().mutedAuthors + id)
+    fun unhide(id: String) = put("hiddenPosts", read().hiddenPosts - id)
+    fun unmute(authorId: String) = put("mutedAuthors", read().mutedAuthors - authorId)
     fun reset() { prefs.edit().remove("hiddenPosts").remove("mutedAuthors").apply() }
     private fun put(key: String, values: Set<String>) { prefs.edit().putStringSet(key, values).apply() }
     fun listen(listener: SharedPreferences.OnSharedPreferenceChangeListener) = prefs.registerOnSharedPreferenceChangeListener(listener)

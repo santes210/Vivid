@@ -34,6 +34,7 @@ import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestore
 import com.vivid.app.BuildConfig
 import com.vivid.app.domain.repository.setAccountContentPrivacy
+import com.vivid.app.presentation.feed.rememberFeedPreferences
 import com.vivid.app.presentation.stories.deleteExpiredStoriesForCurrentUser
 import com.vivid.app.ui.components.VividSettingsGroup
 import com.vivid.app.ui.components.VividSettingsItem
@@ -759,6 +760,26 @@ fun ContenidoSettingsScreen(onBack: () -> Unit) {
     val context = LocalContext.current
     val firestore = FirebaseFirestore.getInstance()
     val user = FirebaseAuth.getInstance().currentUser
+    val snackbarHostState = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
+    // Descubrimiento del Feed (ocultos/silenciados): misma fuente que el
+    // Feed para poder revertir desde Ajustes sin buscar el botón allí.
+    val (discovery, discoveryStore) = rememberFeedPreferences(user?.uid.orEmpty())
+    var mutedNames by remember(user?.uid) { mutableStateOf<Map<String, String>>(emptyMap()) }
+    var showResetDiscovery by remember { mutableStateOf(false) }
+    val msgDiscoveryResetDone = stringResource(com.vivid.app.R.string.settings_discovery_reset_done)
+    LaunchedEffect(discovery.mutedAuthors) {
+        val missing = discovery.mutedAuthors.filterNot { it in mutedNames }
+        if (missing.isNotEmpty()) {
+            val fetched = missing.associateWith { authorId ->
+                runCatching {
+                    firestore.collection("users").document(authorId).get().await()
+                        .getString("username")
+                }.getOrNull().orEmpty()
+            }
+            mutedNames = mutedNames + fetched
+        }
+    }
     val autoplay = SettingsManager.autoplayReels
     val showInFeed = SettingsManager.showReelsInFeed
     val hd = SettingsManager.hdUploadsEnabled
@@ -768,7 +789,7 @@ fun ContenidoSettingsScreen(onBack: () -> Unit) {
 
     fun upd(field: String, v: Boolean) { user?.uid?.let { firestore.collection("users").document(it).update(field, v) } }
 
-    VividSettingsScaffold(title = "Contenido y multimedia", onBack = onBack) { padding ->
+    VividSettingsScaffold(title = "Contenido y multimedia", onBack = onBack, snackbarHostState = snackbarHostState) { padding ->
         LazyColumn(
             modifier = Modifier.fillMaxSize().padding(padding),
             contentPadding = PaddingValues(horizontal = VividSpace.m, vertical = VividSpace.m),
@@ -788,7 +809,68 @@ fun ContenidoSettingsScreen(onBack: () -> Unit) {
                     VividSettingsSwitchItem(title = "Ocultar recuento de Me gusta", subtitle = "No mostrar total de likes", icon = Icons.Outlined.FavoriteBorder, checked = hideLikes, onCheckedChange = { SettingsManager.setHideLikes(context, it); upd("hideLikesCount", it) })
                 }
             }
+            item {
+                VividSettingsGroup(title = stringResource(com.vivid.app.R.string.settings_discovery_title)) {
+                    VividSettingsItem(
+                        title = stringResource(com.vivid.app.R.string.settings_discovery_hidden),
+                        subtitle = stringResource(com.vivid.app.R.string.discovery_reset_explanation),
+                        icon = Icons.Outlined.VisibilityOff,
+                        value = discovery.hiddenPosts.size.toString(),
+                        onClick = { if (discovery.hiddenPosts.isNotEmpty()) showResetDiscovery = true },
+                        showDivider = true
+                    )
+                    if (discovery.mutedAuthors.isEmpty()) {
+                        VividSettingsItem(
+                            title = stringResource(com.vivid.app.R.string.settings_discovery_muted),
+                            subtitle = stringResource(com.vivid.app.R.string.settings_discovery_none),
+                            icon = Icons.Outlined.VolumeOff,
+                            value = "0",
+                            showDivider = true
+                        )
+                    } else {
+                        discovery.mutedAuthors.sorted().forEach { authorId ->
+                            VividSettingsItem(
+                                title = mutedNames[authorId]?.takeIf { it.isNotBlank() } ?: authorId.take(10),
+                                subtitle = stringResource(com.vivid.app.R.string.settings_discovery_muted),
+                                icon = Icons.Outlined.VolumeOff,
+                                value = stringResource(com.vivid.app.R.string.settings_discovery_unmute),
+                                onClick = {
+                                    discoveryStore.unmute(authorId)
+                                    scope.launch { snackbarHostState.showSnackbar(msgDiscoveryResetDone) }
+                                },
+                                showDivider = true
+                            )
+                        }
+                    }
+                    VividSettingsItem(
+                        title = stringResource(com.vivid.app.R.string.settings_discovery_reset_all),
+                        subtitle = stringResource(com.vivid.app.R.string.discovery_reset_explanation),
+                        icon = Icons.Outlined.Refresh,
+                        onClick = {
+                            if (discovery.hiddenPosts.isNotEmpty() || discovery.mutedAuthors.isNotEmpty()) {
+                                showResetDiscovery = true
+                            }
+                        }
+                    )
+                }
+            }
         }
+    }
+
+    if (showResetDiscovery) {
+        VividAlertDialog(
+            onDismissRequest = { showResetDiscovery = false },
+            title = { Text(stringResource(com.vivid.app.R.string.settings_discovery_reset_all)) },
+            text = { Text(stringResource(com.vivid.app.R.string.discovery_reset_explanation)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    discoveryStore.reset()
+                    showResetDiscovery = false
+                    scope.launch { snackbarHostState.showSnackbar(msgDiscoveryResetDone) }
+                }) { Text(stringResource(com.vivid.app.R.string.discovery_reset)) }
+            },
+            dismissButton = { TextButton(onClick = { showResetDiscovery = false }) { Text(stringResource(com.vivid.app.R.string.action_cancel)) } }
+        )
     }
 }
 
