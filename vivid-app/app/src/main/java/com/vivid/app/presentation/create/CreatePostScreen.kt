@@ -220,7 +220,7 @@ fun CreatePostScreen(
             ) {
                 FilterChip(
                     selected = selectedContentType == CreateContentType.POST,
-                    enabled = !isUploading && !draftBusy,
+                    enabled = !isUploading,
                     onClick = { selectedContentType = CreateContentType.POST },
                     label = { Text("Publicación", fontWeight = if (selectedContentType == CreateContentType.POST) FontWeight.Bold else FontWeight.Normal) },
                     leadingIcon = { Icon(Icons.Default.Image, contentDescription = null) },
@@ -233,7 +233,7 @@ fun CreatePostScreen(
                 )
                 FilterChip(
                     selected = selectedContentType == CreateContentType.STORY,
-                    enabled = !isUploading && !draftBusy,
+                    enabled = !isUploading,
                     onClick = { selectedContentType = CreateContentType.STORY },
                     label = { Text("Story") },
                     leadingIcon = { Icon(Icons.Default.AutoAwesome, contentDescription = null) },
@@ -245,7 +245,7 @@ fun CreatePostScreen(
                 )
                 FilterChip(
                     selected = selectedContentType == CreateContentType.REEL,
-                    enabled = !isUploading && !draftBusy,
+                    enabled = !isUploading,
                     onClick = { selectedContentType = CreateContentType.REEL },
                     label = { Text("Reel") },
                     leadingIcon = { Icon(Icons.Default.MovieCreation, contentDescription = null) },
@@ -365,6 +365,7 @@ fun CreatePostScreen(
                     }
                 }
                 Spacer(Modifier.height(VividSpace.m))
+                return@Column
             }
 
             // Preview grande con Material You 3 Card
@@ -506,7 +507,7 @@ fun CreatePostScreen(
                 horizontalArrangement = Arrangement.spacedBy(VividSpace.s)
             ) {
                 FilledTonalButton(
-                    enabled = !isUploading && !draftBusy,
+                    enabled = !isUploading,
                     onClick = { imagePickerLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
                     modifier = Modifier.weight(1f),
                     shape = VividExpressiveShapes.SecondaryButton,
@@ -520,7 +521,7 @@ fun CreatePostScreen(
                     Text("Galería")
                 }
                 Button(
-                    enabled = !isUploading && !draftBusy,
+                    enabled = !isUploading,
                     onClick = { navController.navigate("camera") },
                     modifier = Modifier.weight(1f),
                     shape = VividExpressiveShapes.SecondaryButton
@@ -530,7 +531,7 @@ fun CreatePostScreen(
                     Text("Cámara")
                 }
                 FilledTonalButton(
-                    enabled = !isUploading && !draftBusy,
+                    enabled = !isUploading,
                     onClick = {
                         textOnly = !textOnly
                         if (textOnly) selectedImageUri = null
@@ -594,12 +595,12 @@ fun CreatePostScreen(
                         )
                     }
                     if (selectedTrack != null) {
-                        IconButton(enabled = !isUploading && !draftBusy, onClick = { selectedTrack = null; selectedMusicUri = null }) {
+                        IconButton(enabled = !isUploading, onClick = { selectedTrack = null; selectedMusicUri = null }) {
                             Icon(Icons.Default.Close, contentDescription = "Quitar música")
                         }
                     }
                     FilledTonalButton(
-                        enabled = !isUploading && !draftBusy,
+                        enabled = !isUploading,
                     onClick = { showMusicSheet = true },
                         shape = VividExpressiveShapes.SegmentedControl
                     ) {
@@ -626,7 +627,7 @@ fun CreatePostScreen(
             SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
                 SegmentedButton(
                     selected = audience == PostVisibility.PUBLIC,
-                    enabled = !isUploading && !draftBusy,
+                    enabled = !isUploading,
                     onClick = { audience = PostVisibility.PUBLIC },
                     shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
                     icon = { Icon(Icons.Outlined.Public, contentDescription = null) },
@@ -634,7 +635,7 @@ fun CreatePostScreen(
                 )
                 SegmentedButton(
                     selected = audience == PostVisibility.FRIENDS,
-                    enabled = !isUploading && !draftBusy,
+                    enabled = !isUploading,
                     onClick = { audience = PostVisibility.FRIENDS },
                     shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
                     icon = { Icon(Icons.Outlined.Group, contentDescription = null) },
@@ -657,7 +658,7 @@ fun CreatePostScreen(
             OutlinedTextField(
                 value = caption,
                 onValueChange = { caption = it },
-                enabled = !isUploading && !draftBusy,
+                enabled = !isUploading,
                 label = { Text(stringResource(R.string.create_caption_label)) },
                 placeholder = { Text(stringResource(R.string.create_caption_placeholder)) },
                 modifier = Modifier.fillMaxWidth(),
@@ -670,7 +671,7 @@ fun CreatePostScreen(
             )
 
             OutlinedTextField(value = altText, onValueChange = { altText = it.take(1000) },
-                enabled = !isUploading && !draftBusy, modifier = Modifier.fillMaxWidth(),
+                enabled = !isUploading, modifier = Modifier.fillMaxWidth(),
                 label = { Text(stringResource(R.string.post_alt_text)) },
                 supportingText = { Text(stringResource(R.string.post_alt_hint)) }, maxLines = 4)
             Spacer(Modifier.height(VividSpace.s))
@@ -695,7 +696,7 @@ fun CreatePostScreen(
                     modifier = Modifier.fillMaxWidth(),
                     label = { Text("Pregunta") },
                     singleLine = true,
-                    enabled = !isUploading && !draftBusy
+                    enabled = !isUploading
                 )
                 Spacer(Modifier.height(VividSpace.xs))
                 OutlinedTextField(
@@ -704,7 +705,7 @@ fun CreatePostScreen(
                     modifier = Modifier.fillMaxWidth(),
                     label = { Text("Opción 1") },
                     singleLine = true,
-                    enabled = !isUploading && !draftBusy
+                    enabled = !isUploading
                 )
                 Spacer(Modifier.height(VividSpace.xs))
                 OutlinedTextField(
@@ -713,7 +714,7 @@ fun CreatePostScreen(
                     modifier = Modifier.fillMaxWidth(),
                     label = { Text("Opción 2") },
                     singleLine = true,
-                    enabled = !isUploading && !draftBusy
+                    enabled = !isUploading
                 )
                 Spacer(Modifier.height(VividSpace.s))
             }
@@ -766,7 +767,7 @@ fun CreatePostScreen(
                 ) {
                     suggestedTags.forEach { tag ->
                         SuggestionChip(
-                            enabled = !isUploading && !draftBusy,
+                            enabled = !isUploading,
                     onClick = { caption = Hashtags.appendToCaption(caption, tag) },
                             label = { Text(Hashtags.display(tag)) },
                             icon = {
@@ -846,7 +847,8 @@ fun CreatePostScreen(
                         }
                     }
                 },
-                enabled = !isUploading && !draftBusy &&
+                enabled = !isUploading &&
+                    selectedContentType == CreateContentType.POST &&
                     ((selectedImageUri != null) || (textOnly && caption.isNotBlank())),
                 modifier = Modifier
                     .fillMaxWidth()
@@ -882,7 +884,7 @@ fun CreatePostScreen(
             Spacer(Modifier.height(VividSpace.xs))
             OutlinedButton(
                 onClick = { showScheduleDialog = true },
-                enabled = !isUploading && !draftBusy &&
+                enabled = !isUploading &&
                     selectedContentType == CreateContentType.POST &&
                     ((selectedImageUri != null) || (textOnly && caption.isNotBlank())),
                 modifier = Modifier

@@ -9,7 +9,9 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.vivid.app.R
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeout
 
 @Composable
 internal fun ReelDraftPanel(uid: String, current: ReelDraft?, publishing: Boolean,
@@ -26,7 +28,13 @@ internal fun ReelDraftPanel(uid: String, current: ReelDraft?, publishing: Boolea
     var retry by remember { mutableIntStateOf(0) }
     LaunchedEffect(uid, forPost, retry) {
         busy = true
-        try { stored = store.load(); failed = false }
+        try {
+            // Timeout: un borrador corrupto/lento jamás debe dejar la
+            // pantalla en "cargando" para siempre (el editor ya no se
+            // bloquea por esto, pero el panel tampoco debe colgarse).
+            stored = withTimeout(3_000) { store.load() }
+            failed = false
+        } catch (error: TimeoutCancellationException) { failed = true }
         catch (error: CancellationException) { throw error }
         catch (_: Exception) { failed = true }
         finally { busy = false }

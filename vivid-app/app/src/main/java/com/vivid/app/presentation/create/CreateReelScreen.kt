@@ -58,7 +58,7 @@ fun CreateReelScreen(
     val state by viewModel.state.collectAsState()
     var draftBusy by remember { mutableStateOf(false) }
     val publishing = state !is CreateReelUiState.Idle && state !is CreateReelUiState.Error && state !is CreateReelUiState.Success
-    val isBusy = publishing || draftBusy
+    val isBusy = publishing // draftBusy ya no bloquea: un borrador cargando no debe inutilizar el editor
     var selectedUri by remember { mutableStateOf<Uri?>(null) }
     var coverTimeMs by remember { mutableStateOf<Long?>(null) }
     var caption by remember { mutableStateOf("") }

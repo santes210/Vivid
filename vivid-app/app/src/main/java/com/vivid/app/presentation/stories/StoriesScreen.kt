@@ -149,7 +149,8 @@ fun StoriesRow(
                 onClick = {
                     if (ownGroup != null) onStoryClick(ownGroup.stories.first())
                     else onCreateStory()
-                }
+                },
+                onAddClick = onCreateStory
             )
         }
         // Solo mostramos los grupos de OTROS usuarios (la propia ya salió arriba)
@@ -160,7 +161,7 @@ fun StoriesRow(
 }
 
 @Composable
-private fun CreateStoryItem(hasActiveStory: Boolean, onClick: () -> Unit) {
+private fun CreateStoryItem(hasActiveStory: Boolean, onClick: () -> Unit, onAddClick: () -> Unit) {
     // Los colores del tema SE LEEN FUERA del Canvas (contexto @Composable).
     // Anillo de historias = acento de producto (magenta → coral → ámbar),
     // armonizado con el color dinámico. Es la misma rampa que el avatar hero
@@ -173,7 +174,7 @@ private fun CreateStoryItem(hasActiveStory: Boolean, onClick: () -> Unit) {
 
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = Modifier.clickable(onClickLabel = "Tu historia") { onClick() }
+        modifier = Modifier.clickable(onClickLabel = if (hasActiveStory) "Ver tu historia" else "Crear tu historia") { onClick() }
     ) {
         Box(
             modifier = Modifier.size(68.dp),
@@ -205,9 +206,12 @@ private fun CreateStoryItem(hasActiveStory: Boolean, onClick: () -> Unit) {
                 Surface(
                     shape = CircleShape,
                     color = if (hasActiveStory) primary else surfaceHigh,
+                    // El "+" SIEMPRE crea una historia nueva, aunque ya
+                    // tengas una activa (si no, el tap abría la tuya).
                     modifier = Modifier
                         .size(20.dp)
                         .align(Alignment.BottomEnd)
+                        .clickable(onClickLabel = "Crear historia") { onAddClick() }
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
