@@ -89,7 +89,12 @@ class VividDatabaseMigrationsTest {
     @Test
     fun `ALL_MIGRATIONS covers every step up to VERSION`() {
         assertEquals(VividDatabase.VERSION - 1, VividDatabase.ALL_MIGRATIONS.size)
-        assertEquals(11, VividDatabase.VERSION)
+        assertEquals(12, VividDatabase.VERSION)
+    }
+
+    @Test fun `MIGRATION_11_12 adds chat TTL poll and story audience`() {
+        assertEquals(11, VividDatabase.MIGRATION_11_12.startVersion)
+        assertEquals(12, VividDatabase.MIGRATION_11_12.endVersion)
     }
 
     @Test fun `MIGRATION_10_11 adds archived flag`() {

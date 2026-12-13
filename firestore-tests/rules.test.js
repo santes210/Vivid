@@ -411,7 +411,7 @@ describe("stories y reels", () => {
 // ---------------------------------------------------------------------------
 
 describe("chats", () => {
-  test("crear chat: exactamente 2 participantes e incluirse", async () => {
+  test("crear chat: 2..50 participantes e incluirse", async () => {
     await seedUser("alice");
     await seedUser("bob");
     const alice = env.authenticatedContext("alice").firestore();
@@ -419,9 +419,18 @@ describe("chats", () => {
     await assertSucceeds(alice.doc("chats/ab").set({
       participants: ["alice", "bob"], createdAt: 1
     }));
-    // 3 participantes → no.
-    await assertFails(alice.doc("chats/abc").set({
+    // 3 participantes → SÍ (grupo de chat).
+    await assertSucceeds(alice.doc("chats/group_abc").set({
       participants: ["alice", "bob", "carol"], createdAt: 1
+    }));
+    // 51 participantes → no (máximo 50).
+    const many = ["alice", ...Array.from({ length: 50 }, (_, i) => `u${i}`)];
+    await assertFails(alice.doc("chats/group_many").set({
+      participants: many, createdAt: 1
+    }));
+    // 1 participante → no.
+    await assertFails(alice.doc("chats/solo").set({
+      participants: ["alice"], createdAt: 1
     }));
     // Crear un chat en el que no participas → no.
     await assertFails(alice.doc("chats/bc").set({
@@ -731,4 +740,73 @@ describe("chat idempotent retries", () => {
       assert.equal((await chat.collection("messages").get()).size, 1);
     });
   }
+});
+
+// ── Grupos, encuestas y stickers de chat ──
+describe("chats: grupos, encuestas y stickers", () => {
+  test("los mensajes de encuesta y sticker están permitidos", async () => {
+    await seedUser("alice");
+    await seedUser("bob");
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await ctx.firestore().doc("chats/group_g1").set({ participants: ["alice", "bob", "carol"] });
+    });
+    const alice = env.authenticatedContext("alice").firestore();
+    await assertSucceeds(alice.doc("chats/group_g1/messages/p1").set({
+      senderId: "alice", receiverId: "bob", type: "poll", text: "¿Pizza?",
+      pollQuestion: "¿Pizza?", pollOptionA: "Sí", pollOptionB: "No"
+    }));
+    await assertSucceeds(alice.doc("chats/group_g1/messages/s1").set({
+      senderId: "alice", receiverId: "bob", type: "sticker", text: "🔥"
+    }));
+  });
+
+  test("voto en encuesta de chat: participante sí, ajeno y choice inválido no", async () => {
+    await seedUser("alice");
+    await seedUser("bob");
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await ctx.firestore().doc("chats/group_g1").set({ participants: ["alice", "bob"] });
+      await ctx.firestore().doc("chats/group_g1/messages/p1").set({
+        senderId: "alice", receiverId: "bob", type: "poll", text: "¿Pizza?"
+      });
+    });
+    const bob = env.authenticatedContext("bob").firestore();
+    const carol = env.authenticatedContext("carol").firestore();
+    await assertSucceeds(bob.doc("chats/group_g1/messages/p1/pollVotes/bob").set({
+      choice: 1, createdAt: serverTimestamp()
+    }));
+    await assertFails(bob.doc("chats/group_g1/messages/p1/pollVotes/bob").set({
+      choice: 5, createdAt: serverTimestamp()
+    }));
+    await assertFails(carol.doc("chats/group_g1/messages/p1/pollVotes/carol").set({
+      choice: 0, createdAt: serverTimestamp()
+    }));
+    await assertSucceeds(bob.doc("chats/group_g1/messages/p1/pollVotes/bob").get());
+  });
+});
+
+// ── Stories solo para mejores amigos ──
+describe("stories: audiencia close_friends", () => {
+  test("get: solo el autor y su lista closeFriends; list sigue pública (filtra el cliente)", async () => {
+    await seedUser("alice", { closeFriends: ["bob"] });
+    await seedUser("bob");
+    await seedUser("carol");
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await ctx.firestore().doc("stories/s1").set({
+        userId: "alice", isPrivate: false, audience: "close_friends",
+        expiresAt: Date.now() + 60_000
+      });
+    });
+    const alice = env.authenticatedContext("alice").firestore();
+    const bob = env.authenticatedContext("bob").firestore();
+    const carol = env.authenticatedContext("carol").firestore();
+    await assertSucceeds(alice.doc("stories/s1").get());
+    await assertSucceeds(bob.doc("stories/s1").get());
+    await assertFails(carol.doc("stories/s1").get());
+    // La query (list) no puede demostrar closeFriends: devuelve también las
+    // close_friends y el cliente las descarta (buildVisibleStories).
+    const snap = await assertSucceeds(
+      carol.collection("stories").where("isPrivate", "==", false).get()
+    );
+    assert.equal(snap.size, 1);
+  });
 });
