@@ -146,6 +146,10 @@ private fun FeedContent(
     com.vivid.app.util.MeasureFirstFeedPost(firstPostVisible)
 
     var followRequestsCount by remember(currentUserId) { mutableIntStateOf(0) }
+    // No leídos totales (suma de unreadCounts de mis chats): el badge del
+    // botón de mensajes del top bar. Se alimenta del mismo listener de
+    // chats que pinta la lista de mensajes, pero sin abrirla.
+    var unreadMessagesCount by remember(currentUserId) { mutableIntStateOf(0) }
     var selectedPostForComments by remember(currentUserId) { mutableStateOf<PostData?>(null) }
     var selectedPostViewerId by remember(currentUserId) { mutableStateOf<String?>(null) }
     var selectedPostForDetails by remember(currentUserId) { mutableStateOf<PostData?>(null) }
@@ -540,6 +544,7 @@ private fun FeedContent(
         var regFollowing: ListenerRegistration? = null
         var regPending: ListenerRegistration? = null
         var regSaved: ListenerRegistration? = null
+        var regChats: ListenerRegistration? = null
 
         if (currentUserId.isNotBlank()) {
             val db = FirebaseFirestore.getInstance()
@@ -551,9 +556,21 @@ private fun FeedContent(
                 .collection("sentFollowRequests").addSnapshotListener { snap, error -> if (error == null && snap != null) pendingFollowUserIds = snap.documents.map { it.id }.toSet() }
             regSaved = db.collection("users").document(currentUserId)
                 .collection("savedPosts").addSnapshotListener { snap, error -> if (error == null && snap != null) savedPostIds = snap.documents.map { it.id }.toSet() }
+            regChats = db.collection("chats")
+                .whereArrayContains("participants", currentUserId)
+                .addSnapshotListener { snap, error ->
+                    if (error != null || snap == null) return@addSnapshotListener
+                    var total = 0
+                    for (doc in snap.documents) {
+                        val counts = doc.get("unreadCounts") as? Map<*, *>
+                        total += (counts?.get(currentUserId) as? Long)?.toInt()
+                            ?: (counts?.get(currentUserId) as? Int) ?: 0
+                    }
+                    unreadMessagesCount = total
+                }
         }
         onDispose {
-            regRequests?.remove(); regFollowing?.remove(); regPending?.remove(); regSaved?.remove()
+            regRequests?.remove(); regFollowing?.remove(); regPending?.remove(); regSaved?.remove(); regChats?.remove()
         }
     }
 
@@ -570,7 +587,11 @@ private fun FeedContent(
                     ) {
                         IconButton(onClick = onOpenRequests) { Icon(Icons.Default.Notifications, stringResource(R.string.feed_requests), tint = if (followRequestsCount > 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant) }
                     }
-                    IconButton(onClick = onOpenMessages) { Icon(Icons.Default.Email, stringResource(R.string.feed_messages), tint = MaterialTheme.colorScheme.onSurfaceVariant) }
+                    BadgedBox(
+                        badge = { if (unreadMessagesCount > 0) Badge(containerColor = MaterialTheme.colorScheme.error) { Text(if (unreadMessagesCount > 9) "9+" else unreadMessagesCount.toString(), color = MaterialTheme.colorScheme.onError) } }
+                    ) {
+                        IconButton(onClick = onOpenMessages) { Icon(Icons.Default.Email, stringResource(R.string.feed_messages), tint = if (unreadMessagesCount > 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant) }
+                    }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface, scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
                 scrollBehavior = scrollBehavior,

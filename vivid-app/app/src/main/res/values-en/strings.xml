@@ -91,6 +91,9 @@
     <string name="action_cancel">Cancel</string>
     <string name="action_close">Close</string>
     <string name="action_save">Save</string>
+    <string name="action_save_to_device">Save to device</string>
+    <string name="saved_to_gallery">Saved to your gallery</string>
+    <string name="save_to_gallery_failed">Could not save. Check your connection and try again.</string>
     <string name="action_send">Send</string>
     <string name="action_retry">Retry</string>
     <string name="user_fallback">user</string>

@@ -569,6 +569,8 @@ internal fun ExplorePostCard(
     // la URL haya cambiado o caducado (sin depender de la red).
     val previewCacheKey = post.thumbnailStorageKey.ifBlank { post.storageKey }
         .ifBlank { "post-preview/${post.id}" }
+    var imageFailed by remember(post.id, imageModel) { mutableStateOf(false) }
+    var retryNonce by remember(post.id) { mutableStateOf(0) }
     Card(
         modifier = modifier
             .aspectRatio(aspect)
@@ -577,13 +579,21 @@ internal fun ExplorePostCard(
         shape = MaterialTheme.shapes.extraLarge
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
-            if (imageModel.isNotBlank()) {
+            if (imageModel.isNotBlank() && !imageFailed) {
                 VividAsyncImage(
                     model = imageModel,
                     contentDescription = postCd,
                     modifier = Modifier.fillMaxSize(),
                     sharedKey = VividSharedKeys.postImage(post.id),
-                    cacheKey = previewCacheKey
+                    onError = { imageFailed = true },
+                    // Tras un fallo, nonce nuevo => ImageRequest nueva (Coil
+                    // reintenta contra la red en vez de servir el error).
+                    cacheKey = if (retryNonce > 0) "$previewCacheKey/retry$retryNonce" else previewCacheKey
+                )
+            } else if (imageModel.isNotBlank()) {
+                com.vivid.app.ui.components.VividMediaError(
+                    modifier = Modifier.fillMaxSize(),
+                    onRetry = { imageFailed = false; retryNonce++ }
                 )
             } else {
                 Box(

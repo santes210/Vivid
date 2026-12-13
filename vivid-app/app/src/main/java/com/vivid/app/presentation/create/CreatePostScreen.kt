@@ -2,6 +2,7 @@ package com.vivid.app.presentation.create
 
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -127,7 +128,8 @@ fun CreatePostScreen(
     }
 
     val imagePickerLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.GetContent()
+        // Photo Picker del sistema: preview, sin permisos de almacenamiento.
+        contract = ActivityResultContracts.PickVisualMedia()
     ) { uri: Uri? ->
         if (uri != null) {
             selectedImageUri = uri
@@ -391,7 +393,7 @@ fun CreatePostScreen(
             ) {
                 FilledTonalButton(
                     enabled = !isUploading && !draftBusy,
-                    onClick = { imagePickerLauncher.launch("image/*") },
+                    onClick = { imagePickerLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
                     modifier = Modifier.weight(1f),
                     shape = VividExpressiveShapes.SecondaryButton,
                     colors = ButtonDefaults.filledTonalButtonColors(

@@ -570,6 +570,9 @@ internal fun ProfilePostThumbnail(post: ProfilePost, onClick: () -> Unit,
                 cacheKey = post.thumbnailStorageKey.ifBlank { post.storageKey }
                     .ifBlank { "profile/${post.collection}/${post.id}" }
             )
+            previewUrl.isNotBlank() && imageFailed -> com.vivid.app.ui.components.VividMediaError(
+                modifier = Modifier.fillMaxSize()
+            )
             else -> Icon(Icons.Default.Image, null, tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.3f))
         }
         if (onOrganize != null) {

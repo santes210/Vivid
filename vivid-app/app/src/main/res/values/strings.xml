@@ -103,6 +103,9 @@
     <string name="action_cancel">Cancelar</string>
     <string name="action_close">Cerrar</string>
     <string name="action_save">Guardar</string>
+    <string name="action_save_to_device">Guardar en dispositivo</string>
+    <string name="saved_to_gallery">Guardado en tu galería</string>
+    <string name="save_to_gallery_failed">No se pudo guardar. Revisa tu conexión e inténtalo de nuevo.</string>
     <string name="action_send">Enviar</string>
     <string name="action_retry">Reintentar</string>
     <string name="user_fallback">usuario</string>

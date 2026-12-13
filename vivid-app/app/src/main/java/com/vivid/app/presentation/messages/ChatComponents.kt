@@ -387,16 +387,14 @@ internal fun MessageMetaRow(message: Message, isMine: Boolean, showResignVoice: 
             Text(
                 text = stringResource(R.string.msg_edited),
                 style = MaterialTheme.typography.labelSmall,
-                color = metaColor,
-                fontSize = 9.sp
+                color = metaColor
             )
             Spacer(Modifier.width(VividSpace.xxs))
         }
         Text(
             text = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(message.timestamp)),
             style = MaterialTheme.typography.labelSmall,
-            color = metaColor,
-            fontSize = 9.sp
+            color = metaColor
         )
         if (isMine) {
             Spacer(Modifier.width(3.dp))

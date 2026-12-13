@@ -3,6 +3,7 @@ package com.vivid.app.presentation.profile
 import android.content.Context
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -67,7 +68,7 @@ fun EditProfileScreen(
     }
 
     val imagePicker = rememberLauncherForActivityResult(
-        ActivityResultContracts.GetContent()
+        ActivityResultContracts.PickVisualMedia()
     ) { uri ->
         profileImageUri = uri
     }
@@ -101,7 +102,7 @@ fun EditProfileScreen(
                 )
             }
             FloatingActionButton(
-                onClick = { imagePicker.launch("image/*") },
+                onClick = { imagePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
                 modifier = Modifier.size(36.dp),
                 containerColor = MaterialTheme.colorScheme.primary
             ) {

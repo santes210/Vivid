@@ -5,6 +5,7 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.util.Log
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageCapture
@@ -87,7 +88,7 @@ fun CameraScreen(
     val captureScale by animateFloatAsState(if (capturePressed) 0.9f else 1f, label = "captureScale")
 
     val galleryLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.GetContent()
+        contract = ActivityResultContracts.PickVisualMedia()
     ) { uri: Uri? ->
         uri?.let(onPhotoTaken)
     }
@@ -243,7 +244,7 @@ fun CameraScreen(
         }
 
         FloatingActionButton(
-            onClick = { galleryLauncher.launch("image/*") },
+            onClick = { galleryLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
             modifier = Modifier
                 .align(Alignment.BottomEnd)
                 .padding(end = VividSpace.xl, bottom = VividSpace.xxl),

@@ -1,5 +1,6 @@
 package com.vivid.app.presentation.reels
 
+import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
@@ -42,7 +43,9 @@ import com.vivid.app.domain.repository.FollowRepository
 import com.vivid.app.theme.LocalVividAccents
 import com.vivid.app.theme.LocalVividAnimationsEnabled
 import com.vivid.app.theme.VividSpace
+import com.vivid.app.R
 import com.vivid.app.theme.VividExpressiveShapes
+import com.vivid.app.util.MediaSaver
 import com.vivid.app.theme.VividMaterialShapes
 import com.vivid.app.ui.haptics.rememberVividHaptics
 import com.vivid.app.ui.components.UserAvatar
@@ -427,6 +430,27 @@ internal fun ReelPage(
                     onClick = {
                         haptics.confirm()
                         showShare = true
+                    }
+                )
+                ReelActionButton(
+                    icon = Icons.Default.Download,
+                    contentDescription = "Guardar en dispositivo",
+                    tint = Color.White,
+                    onClick = {
+                        haptics.confirm()
+                        scope.launch {
+                            val result = MediaSaver.saveToGallery(
+                                context, reel.videoUrl, "vivid_reel_${reel.id}", isVideo = true
+                            )
+                            Toast.makeText(
+                                context,
+                                context.getString(
+                                    if (result.isSuccess) R.string.saved_to_gallery
+                                    else R.string.save_to_gallery_failed
+                                ),
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        }
                     }
                 )
                 ReelActionButton(

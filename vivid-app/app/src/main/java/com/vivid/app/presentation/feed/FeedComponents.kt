@@ -3,6 +3,7 @@ package com.vivid.app.presentation.feed
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.util.Base64
+import android.widget.Toast
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -19,6 +20,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -36,8 +38,10 @@ import com.vivid.app.ui.components.UserAvatar
 import com.vivid.app.ui.components.VividHashtagCaption
 import com.vivid.app.ui.components.VividLikeButton
 import com.vivid.app.ui.haptics.rememberVividHaptics
+import com.vivid.app.util.MediaSaver
 import com.vivid.app.util.SettingsManager
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -384,6 +388,8 @@ internal fun PostCard(
     onMuteAuthor: ((PostData) -> Unit)? = null
 ) {
     val haptics = rememberVividHaptics()
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
 
     Column(modifier = Modifier.fillMaxWidth()) {
         // ── Header ──
@@ -440,6 +446,27 @@ internal fun PostCard(
                             leadingIcon = { Icon(Icons.Default.Delete, null, tint = MaterialTheme.colorScheme.error) }
                         )
                     }
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.action_save_to_device)) },
+                        onClick = {
+                            showMenu = false
+                            val saveUrl = if (post.isVideo) post.videoUrl else post.imageUrl
+                            scope.launch {
+                                val result = MediaSaver.saveToGallery(
+                                    context, saveUrl, "vivid_${post.id}", post.isVideo
+                                )
+                                Toast.makeText(
+                                    context,
+                                    context.getString(
+                                        if (result.isSuccess) R.string.saved_to_gallery
+                                        else R.string.save_to_gallery_failed
+                                    ),
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            }
+                        },
+                        leadingIcon = { Icon(Icons.Default.Download, null) }
+                    )
                     DropdownMenuItem(
                         text = { Text(stringResource(R.string.feed_report_post), color = MaterialTheme.colorScheme.error) },
                         onClick = { showMenu = false; onReportPost(post.id, post.username, post.caption) },
