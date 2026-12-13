@@ -34,7 +34,12 @@ data class Message(
     // Respuesta citada (reply): id del mensaje citado y su resumen visible.
     val replyToId: String = "",
     val replyPreview: String = "",
-    val replySenderName: String = ""
+    val replySenderName: String = "",
+    // Foto de un solo uso: el receptor la ve una vez y se consume.
+    val viewOnce: Boolean = false,
+    // Encuestas de chat de hasta 4 opciones (C/D vacíos = encuesta clásica).
+    val pollOptionC: String = "",
+    val pollOptionD: String = ""
 ) {
 
     /** True si el mensaje temporal ya caducó a [now]. */

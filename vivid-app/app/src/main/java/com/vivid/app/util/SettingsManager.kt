@@ -61,7 +61,6 @@ object SettingsManager {
     private const val KEY_CREATOR_DASHBOARD = "creator_dashboard"
     private const val KEY_DOWNLOAD_QUALITY = "download_quality"
     private const val KEY_ACTIVITY_STATUS = "activity_status"
-    private const val KEY_2FA = "two_factor_auth"
     private const val KEY_APP_LOCK = "app_lock_enabled"
     private const val KEY_CACHE_SIZE = "cache_size_mb"
     private const val KEY_LAST_CACHE_CLEAR = "last_cache_clear"
@@ -123,8 +122,6 @@ object SettingsManager {
         private set
     var activityStatusEnabled by mutableStateOf(true)
         private set
-    var twoFactorAuthEnabled by mutableStateOf(false)
-        private set
     var appLockEnabled by mutableStateOf(false)
         private set
     var simulatedCacheSizeMB by mutableStateOf(0f)
@@ -168,7 +165,6 @@ object SettingsManager {
         creatorDashboardEnabled = prefs.getBoolean(KEY_CREATOR_DASHBOARD, false)
         downloadQualityOption = prefs.getString(KEY_DOWNLOAD_QUALITY, "Alta (HD)") ?: "Alta (HD)"
         activityStatusEnabled = prefs.getBoolean(KEY_ACTIVITY_STATUS, true)
-        twoFactorAuthEnabled = prefs.getBoolean(KEY_2FA, false)
         appLockEnabled = prefs.getBoolean(KEY_APP_LOCK, false)
         simulatedCacheSizeMB = prefs.getFloat(KEY_CACHE_SIZE, 0f)
         lastCacheClearAt = prefs.getLong(KEY_LAST_CACHE_CLEAR, 0L)
@@ -310,12 +306,6 @@ object SettingsManager {
         activityStatusEnabled = value
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .edit().putBoolean(KEY_ACTIVITY_STATUS, value).apply()
-    }
-
-    fun set2FA(context: Context, value: Boolean) {
-        twoFactorAuthEnabled = value
-        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .edit().putBoolean(KEY_2FA, value).apply()
     }
 
     fun setAppLockEnabled(context: Context, value: Boolean) {

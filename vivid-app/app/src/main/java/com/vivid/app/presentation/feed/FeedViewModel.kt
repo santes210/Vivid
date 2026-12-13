@@ -358,6 +358,7 @@ class FeedViewModel @Inject constructor(
                 timestamp = post.timestamp,
                 isLiked = post.isLiked,
                 storageKey = post.storageKey,
+                imagesJson = org.json.JSONArray(post.imageUrls).toString(),
                 videoUrl = preferResignedUrl(post.videoUrl, existing?.videoUrl),
                 thumbnailUrl = preferResignedUrl(post.thumbnailUrl, existing?.thumbnailUrl),
                 isVideo = post.isVideo,
@@ -417,6 +418,11 @@ class FeedViewModel @Inject constructor(
                 imageUrl = entity.imageUrl,
                 imageBase64 = entity.imageBase64,
                 storageKey = entity.storageKey,
+                imageUrls = runCatching {
+                    val arr = org.json.JSONArray(entity.imagesJson)
+                    List(arr.length()) { arr.optString(it) }.filter { it.isNotBlank() }
+                }.getOrDefault(emptyList())
+                    .ifEmpty { listOfNotNull(entity.imageUrl.takeIf { it.isNotBlank() }) },
                 videoUrl = entity.videoUrl,
                 thumbnailUrl = entity.thumbnailUrl,
                 isVideo = entity.isVideo,

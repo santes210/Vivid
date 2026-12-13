@@ -89,7 +89,12 @@ class VividDatabaseMigrationsTest {
     @Test
     fun `ALL_MIGRATIONS covers every step up to VERSION`() {
         assertEquals(VividDatabase.VERSION - 1, VividDatabase.ALL_MIGRATIONS.size)
-        assertEquals(13, VividDatabase.VERSION)
+        assertEquals(14, VividDatabase.VERSION)
+    }
+
+    @Test fun `MIGRATION_13_14 adds carousel viewOnce pollCD and chat org`() {
+        assertEquals(13, VividDatabase.MIGRATION_13_14.startVersion)
+        assertEquals(14, VividDatabase.MIGRATION_13_14.endVersion)
     }
 
     @Test fun `MIGRATION_12_13 adds reply quote fields`() {

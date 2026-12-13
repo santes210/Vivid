@@ -28,6 +28,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import coil3.compose.SubcomposeAsyncImage
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import com.vivid.app.R
 import com.vivid.app.theme.LocalVividAnimationsEnabled
 import com.vivid.app.theme.VividSpace
@@ -238,7 +240,9 @@ fun PostImage(
     altText: String = "",
     isTextPost: Boolean = false,
     textStyle: String = "",
-    caption: String = ""
+    caption: String = "",
+    imageUrls: List<String> = emptyList(),
+    storageKeys: List<String> = emptyList()
 ) {
     val containerModifier = if (useDefaultHeight) modifier.fillMaxWidth().heightIn(max = 500.dp) else modifier.fillMaxSize()
 
@@ -308,6 +312,65 @@ fun PostImage(
                 }
             }
 
+            // Case 1b: Carrusel de varias fotos (pager + contador + puntos)
+            imageUrls.size > 1 && imageBase64.isBlank() -> {
+                val pagerState = rememberPagerState(pageCount = { imageUrls.size })
+                Box(Modifier.fillMaxSize()) {
+                    HorizontalPager(state = pagerState, modifier = Modifier.fillMaxSize()) { page ->
+                        SubcomposeAsyncImage(
+                            model = imageUrls[page],
+                            contentDescription = altText.ifBlank { "Post de $username" },
+                            modifier = Modifier.fillMaxSize(),
+                            contentScale = ContentScale.Fit,
+                            loading = {
+                                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                    LoadingIndicator(
+                                        modifier = Modifier.size(36.dp),
+                                        color = MaterialTheme.colorScheme.primary,
+                                        polygons = VividMaterialShapes.LoadingSequence
+                                    )
+                                }
+                            },
+                            error = {
+                                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        Icons.Default.BrokenImage,
+                                        contentDescription = "Error",
+                                        modifier = Modifier.size(32.dp),
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
+                                    )
+                                }
+                            }
+                        )
+                    }
+                    Surface(
+                        shape = VividExpressiveShapes.ChipSelected,
+                        color = androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.55f),
+                        contentColor = androidx.compose.ui.graphics.Color.White,
+                        modifier = Modifier.align(Alignment.TopEnd).padding(VividSpace.s)
+                    ) {
+                        Text(
+                            "${pagerState.currentPage + 1}/${imageUrls.size}",
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                            modifier = Modifier.padding(horizontal = VividSpace.xs, vertical = 2.dp)
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = VividSpace.xs),
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        repeat(imageUrls.size) { dot ->
+                            val selected = pagerState.currentPage == dot
+                            Box(
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .background(if (selected) androidx.compose.ui.graphics.Color.White else androidx.compose.ui.graphics.Color.White.copy(alpha = 0.45f))
+                                    .size(if (selected) 8.dp else 6.dp)
+                            )
+                        }
+                    }
+                }
+            }
             // Case 2: Remote URL (B2 with signed URL)
             imageUrl.isNotBlank() -> {
                 var hasNotifiedExpired by remember(storageKey, imageUrl) { mutableStateOf(false) }
@@ -626,7 +689,9 @@ internal fun PostCard(
                     onUrlExpired = { onImageUrlExpired(post) },
                     isTextPost = post.isTextPost,
                     textStyle = post.textStyle,
-                    caption = post.caption
+                    caption = post.caption,
+                    imageUrls = post.imageUrls,
+                    storageKeys = post.storageKeys
                 )
             }
         }

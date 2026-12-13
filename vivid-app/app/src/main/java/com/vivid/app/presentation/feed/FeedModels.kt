@@ -43,7 +43,10 @@ data class PostData(
     // Encuesta del post (opcional): pregunta + 2 opciones; votos en subcolección pollVotes.
     val pollQuestion: String = "",
     val pollOptionA: String = "",
-    val pollOptionB: String = ""
+    val pollOptionB: String = "",
+    // Carrusel: URLs/claves de todas las fotos (la primera = imageUrl/storageKey).
+    val imageUrls: List<String> = emptyList(),
+    val storageKeys: List<String> = emptyList()
 )
 
 @Immutable

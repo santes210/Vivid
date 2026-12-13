@@ -127,6 +127,10 @@ fun PostDetailScreen(
                 isLiked = false,
                 isSaved = false,
                 storageKey = doc.getString("storageKey").orEmpty(),
+                imageUrls = (doc.get("imageUrls") as? List<*>)?.mapNotNull { it as? String }?.filter { it.isNotBlank() }.orEmpty()
+                    .ifEmpty { listOfNotNull(doc.getString("imageUrl")?.takeIf { it.isNotBlank() }) },
+                storageKeys = (doc.get("storageKeys") as? List<*>)?.mapNotNull { it as? String }?.filter { it.isNotBlank() }.orEmpty()
+                    .ifEmpty { listOfNotNull(doc.getString("storageKey")?.takeIf { it.isNotBlank() }) },
                 hashtags = (doc.get("hashtags") as? List<*>)?.mapNotNull { it as? String }?.map { it.lowercase() }.orEmpty(),
                 visibility = visibility
             )

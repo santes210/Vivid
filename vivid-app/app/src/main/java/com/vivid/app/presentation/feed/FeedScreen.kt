@@ -431,7 +431,11 @@ private fun FeedContent(
         textStyle = data["textStyle"] as? String ?: "",
                             pollQuestion = data["pollQuestion"] as? String ?: "",
                             pollOptionA = data["pollOptionA"] as? String ?: "",
-                            pollOptionB = data["pollOptionB"] as? String ?: ""
+                            pollOptionB = data["pollOptionB"] as? String ?: "",
+                            imageUrls = (data["imageUrls"] as? List<*>)?.mapNotNull { it as? String }?.filter { it.isNotBlank() }.orEmpty()
+                                .ifEmpty { listOfNotNull((data["imageUrl"] as? String)?.takeIf { it.isNotBlank() }) },
+                            storageKeys = (data["storageKeys"] as? List<*>)?.mapNotNull { it as? String }?.filter { it.isNotBlank() }.orEmpty()
+                                .ifEmpty { listOfNotNull((data["storageKey"] as? String)?.takeIf { it.isNotBlank() }) }
                         )
                     } catch (_: Exception) { null }
                 }
@@ -988,6 +992,10 @@ internal suspend fun mapPostDoc(
         pollQuestion = data["pollQuestion"] as? String ?: "",
         pollOptionA = data["pollOptionA"] as? String ?: "",
         pollOptionB = data["pollOptionB"] as? String ?: "",
+        imageUrls = (data["imageUrls"] as? List<*>)?.mapNotNull { it as? String }?.filter { it.isNotBlank() }.orEmpty()
+            .ifEmpty { listOfNotNull((data["imageUrl"] as? String)?.takeIf { it.isNotBlank() }) },
+        storageKeys = (data["storageKeys"] as? List<*>)?.mapNotNull { it as? String }?.filter { it.isNotBlank() }.orEmpty()
+            .ifEmpty { listOfNotNull((data["storageKey"] as? String)?.takeIf { it.isNotBlank() }) },
         musicTitle = data["musicTitle"] as? String ?: "",
         musicArtist = data["musicArtist"] as? String ?: "",
         musicAssetFile = data["musicAssetFile"] as? String ?: "",

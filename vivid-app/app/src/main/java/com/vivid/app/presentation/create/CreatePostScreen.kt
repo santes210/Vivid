@@ -10,6 +10,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.InputChip
@@ -77,6 +78,8 @@ fun CreatePostScreen(
     var draftBusy by remember { mutableStateOf(false) }
     var caption by remember { mutableStateOf("") }
     var selectedImageUri by remember { mutableStateOf<Uri?>(null) }
+    // Carrusel: fotos extra además de la portada (máx. 10 en total).
+    var extraImageUris by remember { mutableStateOf<List<Uri>>(emptyList()) }
     // Post de solo texto + estilo de fondo; encuesta opcional; recorte/filtro de foto.
     var textOnly by remember { mutableStateOf(false) }
     var textStyleIndex by remember { mutableStateOf(0) }
@@ -157,6 +160,7 @@ fun CreatePostScreen(
     LaunchedEffect(capturedPhotoPath) {
         if (capturedPhotoPath.isNotBlank()) {
             selectedImageUri = Uri.parse(capturedPhotoPath)
+            extraImageUris = emptyList()
             textOnly = false
             altText = ""
             errorMessage = null
@@ -170,9 +174,18 @@ fun CreatePostScreen(
     ) { uri: Uri? ->
         if (uri != null) {
             selectedImageUri = uri
+            extraImageUris = emptyList()
             textOnly = false
             altText = ""
             errorMessage = null
+        }
+    }
+
+    val multiImagePickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickMultipleVisualMedia(9)
+    ) { uris: List<Uri> ->
+        if (uris.isNotEmpty()) {
+            extraImageUris = (extraImageUris + uris).distinct().take(9)
         }
     }
 
@@ -431,6 +444,67 @@ fun CreatePostScreen(
             }
 
             Spacer(Modifier.height(VividSpace.m))
+
+            // ── Carrusel: fotos extra sobre la portada ──
+            if (!textOnly && selectedImageUri != null) {
+                Spacer(Modifier.height(VividSpace.s))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        "Carrusel",
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                        modifier = Modifier.weight(1f)
+                    )
+                    Text(
+                        "${extraImageUris.size + 1}/10",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Spacer(Modifier.height(VividSpace.xxs))
+                OutlinedButton(
+                    onClick = {
+                        multiImagePickerLauncher.launch(
+                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                        )
+                    },
+                    enabled = !isUploading && extraImageUris.size < 9,
+                    shape = VividExpressiveShapes.SecondaryButton
+                ) {
+                    Icon(Icons.Default.AddPhotoAlternate, contentDescription = null)
+                    Spacer(Modifier.width(VividSpace.xs))
+                    Text("Añadir fotos al carrusel")
+                }
+                if (extraImageUris.isNotEmpty()) {
+                    Spacer(Modifier.height(VividSpace.xs))
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(VividSpace.xs)) {
+                        items(extraImageUris, key = { it.toString() }) { extraUri ->
+                            Box(
+                                modifier = Modifier
+                                    .size(72.dp)
+                                    .clip(VividExpressiveShapes.SmallCard)
+                            ) {
+                                AsyncImage(
+                                    model = extraUri,
+                                    contentDescription = "Foto extra del carrusel",
+                                    modifier = Modifier.fillMaxSize(),
+                                    contentScale = ContentScale.Crop
+                                )
+                                IconButton(
+                                    onClick = { extraImageUris = extraImageUris - extraUri },
+                                    modifier = Modifier.align(Alignment.TopEnd).size(24.dp)
+                                ) {
+                                    Icon(
+                                        Icons.Default.Close,
+                                        contentDescription = "Quitar foto",
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+                Spacer(Modifier.height(VividSpace.s))
+            }
 
             // ── Recorte y filtro de foto elegida ──
             if (!textOnly && selectedImageUri != null) {
@@ -827,7 +901,8 @@ fun CreatePostScreen(
                                         altText = altText,
                                         pollQuestion = pollQ,
                                         pollOptionA = pollA,
-                                        pollOptionB = pollB
+                                        pollOptionB = pollB,
+                                        extraImageUris = extraImageUris
                                     )
                                 }
                             } else {
@@ -841,7 +916,8 @@ fun CreatePostScreen(
                                     altText = altText,
                                     pollQuestion = pollQ,
                                     pollOptionA = pollA,
-                                    pollOptionB = pollB
+                                    pollOptionB = pollB,
+                                    extraImageUris = extraImageUris
                                 )
                             }
                         }

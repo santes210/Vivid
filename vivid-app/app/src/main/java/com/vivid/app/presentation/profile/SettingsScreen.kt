@@ -77,7 +77,6 @@ fun SettingsScreen(
     val showReelsInFeed = SettingsManager.showReelsInFeed
     val dataSaverMode = SettingsManager.dataSaverMode
     val activityStatusEnabled = SettingsManager.activityStatusEnabled
-    val twoFactorAuthEnabled = SettingsManager.twoFactorAuthEnabled
     val dynamicColorEnabled = SettingsManager.dynamicColorEnabled
     val smoothAnimationsEnabled = SettingsManager.smoothAnimationsEnabled
     val selectedThemeOption = SettingsManager.selectedThemeOption
@@ -281,26 +280,6 @@ fun SettingsScreen(
                             val nextVal = !activityStatusEnabled
                             SettingsManager.setActivityStatus(context, nextVal)
                             updateUserSetting("activityStatusEnabled", nextVal)
-                        }
-                    )
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
-                    SettingsListItem(
-                        title = "Autenticación en 2 Pasos (2FA)",
-                        subtitle = if (twoFactorAuthEnabled) "Activada" else "Recomendado para tu seguridad",
-                        icon = Icons.Outlined.Security,
-                        trailingContent = {
-                            Switch(
-                                checked = twoFactorAuthEnabled,
-                                onCheckedChange = { checked ->
-                                    SettingsManager.set2FA(context, checked)
-                                    scope.launch { snackbarHostState.showSnackbar(if (checked) "2FA activada exitosamente" else "2FA desactivada") }
-                                }
-                            )
-                        },
-                        onClick = {
-                            val nextVal = !twoFactorAuthEnabled
-                            SettingsManager.set2FA(context, nextVal)
-                            scope.launch { snackbarHostState.showSnackbar(if (nextVal) "2FA activada exitosamente" else "2FA desactivada") }
                         }
                     )
                 }

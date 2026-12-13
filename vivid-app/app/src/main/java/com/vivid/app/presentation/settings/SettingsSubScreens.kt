@@ -349,7 +349,6 @@ fun PrivacidadSettingsScreen(
     var blockedCount by remember { mutableIntStateOf(0) }
     var infoDialog by remember { mutableStateOf<Pair<String,String>?>(null) }
     val activityEnabled = SettingsManager.activityStatusEnabled
-    val twoFA = SettingsManager.twoFactorAuthEnabled
     val appLock = SettingsManager.appLockEnabled
     val scope = rememberCoroutineScope()
 
@@ -402,17 +401,6 @@ fun PrivacidadSettingsScreen(
                         onCheckedChange = { checked ->
                             SettingsManager.setActivityStatus(context, checked)
                             user?.uid?.let { firestore.collection("users").document(it).update("activityStatusEnabled", checked) }
-                        },
-                        showDivider = true
-                    )
-                    VividSettingsSwitchItem(
-                        title = "Autenticación en 2 pasos",
-                        subtitle = if (twoFA) "Activada" else "Recomendado",
-                        icon = Icons.Outlined.Security,
-                        checked = twoFA,
-                        onCheckedChange = { checked ->
-                            SettingsManager.set2FA(context, checked)
-                            scope.launch { onShowSnackbar(if (checked) "2FA activada" else "2FA desactivada") }
                         },
                         showDivider = true
                     )

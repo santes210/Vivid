@@ -27,6 +27,8 @@ data class PostEntity(
     val timestamp: Long,
     val isLiked: Boolean = false,
     val storageKey: String = "",
+    // URLs del carrusel serializadas (JSON array); "" = solo portada.
+    @androidx.room.ColumnInfo(defaultValue = "''") val imagesJson: String = "",
     val videoUrl: String = "",
     val thumbnailUrl: String = "",
     val isVideo: Boolean = false,

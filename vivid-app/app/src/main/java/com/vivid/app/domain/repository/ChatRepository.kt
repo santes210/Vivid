@@ -165,7 +165,10 @@ class ChatRepository @Inject constructor(
                     senderName = entity.senderName,
                     replyToId = entity.replyToId,
                     replyPreview = entity.replyPreview,
-                    replySenderName = entity.replySenderName
+                    replySenderName = entity.replySenderName,
+                    viewOnce = entity.viewOnce,
+                    pollOptionC = entity.pollOptionC,
+                    pollOptionD = entity.pollOptionD
                 )
             }.filterNot { it.isExpired() }.sortedBy { it.timestamp }
         }
@@ -223,7 +226,10 @@ class ChatRepository @Inject constructor(
         senderName = doc.getString("senderName").orEmpty(),
         replyToId = doc.getString("replyToId").orEmpty(),
         replyPreview = doc.getString("replyPreview").orEmpty(),
-        replySenderName = doc.getString("replySenderName").orEmpty()
+        replySenderName = doc.getString("replySenderName").orEmpty(),
+        viewOnce = doc.getBoolean("viewOnce") ?: false,
+        pollOptionC = doc.getString("pollOptionC").orEmpty(),
+        pollOptionD = doc.getString("pollOptionD").orEmpty()
     )
 
     private fun Message.toEntity(chatId: String): MessageEntity =
@@ -251,7 +257,10 @@ class ChatRepository @Inject constructor(
             senderName = senderName,
             replyToId = replyToId,
             replyPreview = replyPreview,
-            replySenderName = replySenderName
+            replySenderName = replySenderName,
+            viewOnce = viewOnce,
+            pollOptionC = pollOptionC,
+            pollOptionD = pollOptionD
         )
 
     private fun persistMessage(chatId: String, msg: Message) {

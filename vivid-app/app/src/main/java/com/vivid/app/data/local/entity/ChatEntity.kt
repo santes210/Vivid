@@ -15,5 +15,9 @@ data class ChatEntity(
     val lastMessageSenderId: String = "",
     val lastMessageType: String = "text",
     val avatarBase64: String = "",
-    val cachedAt: Long = System.currentTimeMillis()
+    val cachedAt: Long = System.currentTimeMillis(),
+    // Organización LOCAL de la lista (no viaja a Firestore): fijar/archivar/silenciar.
+    @androidx.room.ColumnInfo(defaultValue = "0") val pinned: Boolean = false,
+    @androidx.room.ColumnInfo(defaultValue = "0") val muted: Boolean = false,
+    @androidx.room.ColumnInfo(defaultValue = "0") val archived: Boolean = false
 )

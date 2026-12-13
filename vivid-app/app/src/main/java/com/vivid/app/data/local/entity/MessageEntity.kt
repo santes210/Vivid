@@ -28,5 +28,8 @@ data class MessageEntity(
     val senderName: String = "",
     val replyToId: String = "",
     val replyPreview: String = "",
-    val replySenderName: String = ""
+    val replySenderName: String = "",
+    val viewOnce: Boolean = false,
+    val pollOptionC: String = "",
+    val pollOptionD: String = ""
 )

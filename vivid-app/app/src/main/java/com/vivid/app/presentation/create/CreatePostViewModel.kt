@@ -63,7 +63,8 @@ class CreatePostViewModel @Inject constructor(
         altText: String = "",
         pollQuestion: String = "",
         pollOptionA: String = "",
-        pollOptionB: String = ""
+        pollOptionB: String = "",
+        extraImageUris: List<Uri> = emptyList()
     ) {
         viewModelScope.launch {
             try {
@@ -175,6 +176,26 @@ class CreatePostViewModel @Inject constructor(
                     uploaded = false
                 }
 
+                // 2b. Carrusel: subir fotos extra a B2 (las que fallen se omiten).
+                val extraUrls = mutableListOf<String>()
+                val extraKeys = mutableListOf<String>()
+                for ((index, extraUri) in extraImageUris.take(9).withIndex()) {
+                    try {
+                        val extraFile = File(context.cacheDir, "post_extra_${System.currentTimeMillis()}_$index.jpg")
+                        if (ImageCompressor.compressToFile(extraUri, context, extraFile)) {
+                            val extraKey = "posts/${user.uid}/${System.currentTimeMillis()}_$index.jpg"
+                            val extraUrl = storage.uploadFile(extraFile.absolutePath, extraKey)
+                            if (extraUrl.isNotBlank()) {
+                                extraUrls += extraUrl
+                                extraKeys += extraKey
+                            }
+                        }
+                        extraFile.delete()
+                    } catch (e: Exception) {
+                        Log.w(TAG, "Foto extra de carrusel omitida: ${e.message}")
+                    }
+                }
+
                 // 3. Metadata
                 _state.value = CreatePostUiState.SavingMetadata
                 val postId = "post_${user.uid}_${System.currentTimeMillis()}"
@@ -213,6 +234,14 @@ class CreatePostViewModel @Inject constructor(
                         "visibility" to visibility.value
                     )
                     postData.putAll(baseMusicMap)
+                    if (extraUrls.size > 1) {
+                        postData["imageUrls"] = extraUrls
+                        postData["storageKeys"] = extraKeys
+                    }
+                    if (extraUrls.isNotEmpty()) {
+                        postData["imageUrls"] = listOf(publicUrl) + extraUrls
+                        postData["storageKeys"] = listOf(storageKey) + extraKeys
+                    }
                     if (pollQuestion.isNotBlank()) {
                         postData["pollQuestion"] = pollQuestion.trim()
                         postData["pollOptionA"] = pollOptionA.trim()
