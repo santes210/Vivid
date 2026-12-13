@@ -84,3 +84,6 @@ iosApp/Podfile.lock
 # KMP framework output
 shared/build/xcode-frameworks/
 shared/build/bin/
+
+# Log del emulador de Firestore (firestore-tests)
+firestore-debug.log
