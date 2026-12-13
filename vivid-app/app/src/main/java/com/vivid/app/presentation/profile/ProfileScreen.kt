@@ -71,6 +71,9 @@ fun ProfileScreen(
     viewModel: ProfileViewModel = hiltViewModel()
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
+    val msgPinsUpdated = stringResource(R.string.profile_pins_updated)
+    val msgPinLimit = stringResource(R.string.profile_pin_limit)
+    val msgPinError = stringResource(R.string.profile_pin_error)
     val auth = FirebaseAuth.getInstance()
     val currentUserId = auth.currentUser?.uid.orEmpty()
     val isOwnProfile = userId == currentUserId
@@ -690,11 +693,11 @@ fun ProfileScreen(
                         onTogglePin = if (isOwnProfile && selectedTabIndex != 2) ({
                             viewModel.togglePinned(post) { error ->
                                 val message = when (error) {
-                                    null -> R.string.profile_pins_updated
-                                    "limit" -> R.string.profile_pin_limit
-                                    else -> R.string.profile_pin_error
+                                    null -> msgPinsUpdated
+                                    "limit" -> msgPinLimit
+                                    else -> msgPinError
                                 }
-                                scope.launch { snackbarHostState.showSnackbar(context.getString(message)) }
+                                scope.launch { snackbarHostState.showSnackbar(message) }
                             }
                         }) else null)
                     if (isOwnProfile && selectedTabIndex != 2) {
@@ -742,7 +745,7 @@ fun ProfileScreen(
                         val item = (photoPosts + reelPosts).find { it.contentKey() == key }
                         TextButton(enabled = !pinBusy, onClick = {
                             viewModel.removePinned(key) { success ->
-                                if (!success) scope.launch { snackbarHostState.showSnackbar(context.getString(R.string.profile_pin_error)) }
+                                if (!success) scope.launch { snackbarHostState.showSnackbar(msgPinError) }
                             }
                         }) {
                             Text(stringResource(R.string.profile_unpin) + ": " +

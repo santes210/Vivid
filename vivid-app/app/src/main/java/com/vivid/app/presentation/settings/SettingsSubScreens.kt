@@ -75,6 +75,11 @@ fun CuentaSettingsScreen(
     val auth = FirebaseAuth.getInstance()
     val user = auth.currentUser
     val context = LocalContext.current
+    val deletionSubject = stringResource(com.vivid.app.R.string.account_deletion_subject)
+    val deletionBodyTemplate = stringResource(com.vivid.app.R.string.account_deletion_body, "%1\$s")
+    val deletionContact = stringResource(com.vivid.app.R.string.account_deletion_contact, ACCOUNT_SUPPORT_EMAIL)
+    val msgDeletionOpened = stringResource(com.vivid.app.R.string.account_deletion_opened)
+    val msgDeletionCopied = stringResource(com.vivid.app.R.string.account_deletion_copied)
     val clipboard = LocalClipboardManager.current
     val scope = rememberCoroutineScope()
     var username by remember { mutableStateOf("vivid_user") }
@@ -157,11 +162,11 @@ fun CuentaSettingsScreen(
                             val opened = composeEmail(
                                 context,
                                 ACCOUNT_SUPPORT_EMAIL,
-                                context.getString(com.vivid.app.R.string.account_deletion_subject),
-                                context.getString(com.vivid.app.R.string.account_deletion_body, currentUser.uid)
+                                deletionSubject,
+                                String.format(deletionBodyTemplate, currentUser.uid)
                             )
                             if (opened) scope.launch {
-                                onShowSnackbar(context.getString(com.vivid.app.R.string.account_deletion_opened))
+                                onShowSnackbar(msgDeletionOpened)
                             }
                             opened
                         }
@@ -169,12 +174,12 @@ fun CuentaSettingsScreen(
                     onCopyRequest = {
                         auth.currentUser?.let { currentUser ->
                             clipboard.setText(AnnotatedString(
-                                context.getString(com.vivid.app.R.string.account_deletion_contact, ACCOUNT_SUPPORT_EMAIL) +
-                                    "\n\n" + context.getString(com.vivid.app.R.string.account_deletion_subject) +
-                                    "\n\n" + context.getString(com.vivid.app.R.string.account_deletion_body, currentUser.uid)
+                                deletionContact +
+                                    "\n\n" + deletionSubject +
+                                    "\n\n" + String.format(deletionBodyTemplate, currentUser.uid)
                             ))
                             scope.launch {
-                                onShowSnackbar(context.getString(com.vivid.app.R.string.account_deletion_copied))
+                                onShowSnackbar(msgDeletionCopied)
                             }
                         }
                     }
@@ -258,6 +263,8 @@ fun PrivacidadSettingsScreen(
     @Suppress("NAME_SHADOWING")
     val onShowSnackbar: suspend (String) -> Unit = { snackbarHostState.showSnackbar(it) }
     val context = LocalContext.current
+    val msgAccountPrivate = stringResource(com.vivid.app.R.string.account_private)
+    val msgAccountPublic = stringResource(com.vivid.app.R.string.account_public)
     val firestore = FirebaseFirestore.getInstance()
     val user = FirebaseAuth.getInstance().currentUser
     var isPrivate by remember { mutableStateOf(false) }
@@ -297,10 +304,7 @@ fun PrivacidadSettingsScreen(
                                     runCatching { setAccountContentPrivacy(firestore, uid, checked) }
                                         .onSuccess {
                                             onShowSnackbar(
-                                                context.getString(
-                                                    if (checked) com.vivid.app.R.string.account_private
-                                                    else com.vivid.app.R.string.account_public
-                                                )
+                                                if (checked) msgAccountPrivate else msgAccountPublic
                                             )
                                         }
                                         .onFailure {
@@ -378,6 +382,12 @@ fun AparienciaSettingsScreen(
     @Suppress("NAME_SHADOWING")
     val onShowSnackbar: suspend (String) -> Unit = { snackbarHostState.showSnackbar(it) }
     val context = LocalContext.current
+    val seedLabels = VividSeedPalette.entries.associateWith { stringResource(it.labelRes) }
+    val seedChangedTemplate = stringResource(com.vivid.app.R.string.seed_palette_changed, "%1\$s")
+    val msgAmoledEnabled = stringResource(com.vivid.app.R.string.amoled_enabled)
+    val msgAmoledDisabled = stringResource(com.vivid.app.R.string.amoled_disabled)
+    val themeChangedTemplate = stringResource(com.vivid.app.R.string.theme_changed, "%1\$s")
+    val langChangedTemplate = stringResource(com.vivid.app.R.string.lang_changed, "%1\$s")
     val selectedTheme = SettingsManager.selectedThemeOption
     val dynamic = SettingsManager.dynamicColorEnabled
     val seedPalette = VividSeedPalette.fromId(SettingsManager.seedPaletteId)
@@ -458,14 +468,9 @@ fun AparienciaSettingsScreen(
                         onSelect = { palette ->
                             SettingsManager.setSeedPalette(context, palette.id)
                             haptics.confirm()
-                            val label = context.getString(palette.labelRes)
+                            val label = seedLabels[palette].orEmpty()
                             scope.launch {
-                                onShowSnackbar(
-                                    context.getString(
-                                        com.vivid.app.R.string.seed_palette_changed,
-                                        label
-                                    )
-                                )
+                                onShowSnackbar(String.format(seedChangedTemplate, label))
                             }
                         }
                     )
@@ -486,12 +491,7 @@ fun AparienciaSettingsScreen(
                             SettingsManager.setAmoledBlack(context, checked)
                             haptics.confirm()
                             scope.launch {
-                                onShowSnackbar(
-                                    context.getString(
-                                        if (checked) com.vivid.app.R.string.amoled_enabled
-                                        else com.vivid.app.R.string.amoled_disabled
-                                    )
-                                )
+                                onShowSnackbar(if (checked) msgAmoledEnabled else msgAmoledDisabled)
                             }
                         },
                         showDivider = true
@@ -559,7 +559,7 @@ fun AparienciaSettingsScreen(
                             modifier = Modifier.fillMaxWidth().clickable {
                                 SettingsManager.setThemeOption(context, opt)
                                 showThemeDialog = false
-                                scope.launch { onShowSnackbar(context.getString(com.vivid.app.R.string.theme_changed, label)) }
+                                scope.launch { onShowSnackbar(String.format(themeChangedTemplate, label)) }
                             }.padding(vertical = VividSpace.s, horizontal = VividSpace.xs),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
@@ -592,7 +592,7 @@ fun AparienciaSettingsScreen(
                                 com.vivid.app.util.LocaleManager.setLanguage(context, code)
                                 showLangDialog = false
                                 scope.launch {
-                                    onShowSnackbar(context.getString(com.vivid.app.R.string.lang_changed, label))
+                                    onShowSnackbar(String.format(langChangedTemplate, label))
                                     // Recrear la activity para que los recursos
                                     // se sirvan en el nuevo idioma.
                                     (context as? android.app.Activity)?.recreate()

@@ -22,6 +22,8 @@ internal fun DeleteContentAction(collection: String, id: String, ownerId: String
     val uid = FirebaseAuth.getInstance().currentUser?.uid
     if (ownerId.isBlank() || ownerId != uid) return
     val context = LocalContext.current
+    val msgDeleted = stringResource(R.string.own_content_deleted)
+    val msgDeletedCleanup = stringResource(R.string.own_content_deleted_cleanup)
     var confirm by remember(collection, id) { mutableStateOf(false) }
     var busy by remember(collection, id) { mutableStateOf(false) }
     var failed by remember(collection, id) { mutableStateOf(false) }
@@ -48,7 +50,7 @@ internal fun DeleteContentAction(collection: String, id: String, ownerId: String
                 if (cleaned == null) failed = true
                 else {
                     confirm = false
-                    Toast.makeText(context, context.getString(if (cleaned) R.string.own_content_deleted else R.string.own_content_deleted_cleanup), Toast.LENGTH_LONG).show()
+                    Toast.makeText(context, if (cleaned) msgDeleted else msgDeletedCleanup, Toast.LENGTH_LONG).show()
                     onDeleted()
                 }
             }

@@ -9,6 +9,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -974,7 +976,6 @@ fun CreateStoryScreen(
 private enum class MediaKind { PHOTO, VIDEO }
 
 @Composable
-@Composable
 private fun StoryPollPreviewCard(poll: StoryOverlay.PollOverlay, modifier: Modifier = Modifier) {
     Surface(
         shape = VividExpressiveShapes.MediumCard,
@@ -1116,6 +1117,7 @@ private fun renderStoryPhotoWithOverlays(
     }
 }
 
+@Composable
 private fun VideoPreview(uri: Uri) {
     val context = LocalContext.current
     val player = remember(uri) {

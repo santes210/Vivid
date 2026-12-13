@@ -97,6 +97,25 @@ private fun FeedContent(
     val blockedUserIds = blockedUsersState.userIds
     val currentUserId = feedViewModel.currentUserId
     val context = LocalContext.current
+    // Strings izados con stringResource (config-aware): los callbacks de
+    // abajo los usan en snackbars; context.getString está deprecado por
+    // lint (LocalContextGetResourceValueCall) y quedaría stale al cambiar
+    // el idioma del sistema.
+    val msgFollowNowFollowing = stringResource(R.string.follow_now_following)
+    val msgFollowUnfollowed = stringResource(R.string.follow_unfollowed)
+    val msgFollowRequested = stringResource(R.string.follow_requested)
+    val msgFollowRequestCancelled = stringResource(R.string.follow_request_cancelled)
+    val msgFollowError = stringResource(R.string.follow_error)
+    val msgFeedSaveFailed = stringResource(R.string.feed_save_failed)
+    val msgFeedPostSaved = stringResource(R.string.feed_post_saved)
+    val msgFeedPostUnsaved = stringResource(R.string.feed_post_unsaved)
+    val msgFeedLikeError = stringResource(R.string.feed_like_error)
+    val msgFeedPostUpdated = stringResource(R.string.feed_post_updated)
+    val msgFeedPostDeleted = stringResource(R.string.feed_post_deleted)
+    val reportReasonInappropriate = stringResource(R.string.report_reason_inappropriate)
+    val msgReportEmailOpened = stringResource(R.string.report_email_opened)
+    val msgReportNoEmailApp = stringResource(R.string.report_no_email_app)
+    val feedErrorPrefixTemplate = stringResource(R.string.feed_error_prefix, "%1\$s")
     val (discovery, discoveryStore) = rememberFeedPreferences(currentUserId)
     var showResetDiscovery by remember(currentUserId) { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
@@ -159,7 +178,7 @@ private fun FeedContent(
     var reportPostId by remember(currentUserId) { mutableStateOf("") }
     var reportPostUser by remember(currentUserId) { mutableStateOf("") }
     var reportPostCaption by remember(currentUserId) { mutableStateOf("") }
-    var reportReason by remember(currentUserId) { mutableStateOf(context.getString(R.string.report_reason_inappropriate)) }
+    var reportReason by remember(currentUserId) { mutableStateOf(reportReasonInappropriate) }
     val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
 
     val displayPosts = remember(posts, savedPostIds, likedPostIds, discovery, followingUserIds, followingOnly, blockedUserIds) {
@@ -186,11 +205,11 @@ private fun FeedContent(
         { targetUserId: String ->
             feedViewModel.toggleFollowUser(targetUserId) { action ->
                 val msg = when (action) {
-                    FollowActionResult.FOLLOWED -> context.getString(R.string.follow_now_following)
-                    FollowActionResult.UNFOLLOWED -> context.getString(R.string.follow_unfollowed)
-                    FollowActionResult.REQUESTED -> context.getString(R.string.follow_requested)
-                    FollowActionResult.REQUEST_CANCELLED -> context.getString(R.string.follow_request_cancelled)
-                    null -> context.getString(R.string.follow_error)
+                    FollowActionResult.FOLLOWED -> msgFollowNowFollowing
+                    FollowActionResult.UNFOLLOWED -> msgFollowUnfollowed
+                    FollowActionResult.REQUESTED -> msgFollowRequested
+                    FollowActionResult.REQUEST_CANCELLED -> msgFollowRequestCancelled
+                    null -> msgFollowError
                 }
                 scope.launch { snackbarHostState.showSnackbar(msg) }
             }
@@ -200,7 +219,7 @@ private fun FeedContent(
         { post: PostData ->
             val shouldSave = !post.isSaved
             feedViewModel.toggleSavePost(post.id, currentUserId, shouldSave) { success, _ ->
-                val msg = if (!success) context.getString(R.string.feed_save_failed) else if (shouldSave) context.getString(R.string.feed_post_saved) else context.getString(R.string.feed_post_unsaved)
+                val msg = if (!success) msgFeedSaveFailed else if (shouldSave) msgFeedPostSaved else msgFeedPostUnsaved
                 scope.launch { snackbarHostState.showSnackbar(msg) }
             }
         }
@@ -217,7 +236,7 @@ private fun FeedContent(
                 onFailure = { e ->
                     posts = posts.map { if (it.id == target.id) target else it }
                     likedPostIds = likedPostIds?.let { ids -> if (newLiked) ids - target.id else ids + target.id }
-                    scope.launch { snackbarHostState.showSnackbar(e.message ?: context.getString(R.string.feed_like_error)) }
+                    scope.launch { snackbarHostState.showSnackbar(e.message ?: msgFeedLikeError) }
                 }
             )
         }
@@ -742,7 +761,7 @@ private fun FeedContent(
     selectedPostForEdit?.let { post ->
         EditPostDialog(post = post, viewModel = feedViewModel, onDismiss = { selectedPostForEdit = null }, onSaved = { cap ->
             selectedPostForEdit = null; posts = posts.map { if (it.id == post.id) it.copy(caption = cap) else it }
-            scope.launch { snackbarHostState.showSnackbar(context.getString(R.string.feed_post_updated)) }
+            scope.launch { snackbarHostState.showSnackbar(msgFeedPostUpdated) }
         })
     }
     selectedPostForDelete?.let { post ->
@@ -756,11 +775,11 @@ private fun FeedContent(
                         onSuccess = {
                             posts = posts.filter { it.id != post.id }
                             likedPostIds = likedPostIds?.let { ids -> ids - post.id }
-                            scope.launch { snackbarHostState.showSnackbar(context.getString(R.string.feed_post_deleted)) }
+                            scope.launch { snackbarHostState.showSnackbar(msgFeedPostDeleted) }
                             selectedPostForDelete = null
                         },
                         onFailure = { e ->
-                            scope.launch { snackbarHostState.showSnackbar(context.getString(R.string.feed_error_prefix, e.message ?: "")) }
+                            scope.launch { snackbarHostState.showSnackbar(String.format(feedErrorPrefixTemplate, e.message ?: "")) }
                             selectedPostForDelete = null
                         }
                     )
@@ -803,7 +822,7 @@ private fun FeedContent(
                         showReportDialog = false
                         scope.launch {
                             snackbarHostState.showSnackbar(
-                                if (opened) context.getString(R.string.report_email_opened) else context.getString(R.string.report_no_email_app)
+                                if (opened) msgReportEmailOpened else msgReportNoEmailApp
                             )
                         }
                     },

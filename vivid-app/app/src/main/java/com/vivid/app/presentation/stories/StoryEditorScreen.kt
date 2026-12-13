@@ -287,6 +287,10 @@ fun StoryEditorScreen(
                     if (it.id != selectedOverlayId) it else when (it) {
                         is StoryOverlay.TextOverlay -> it.copy(color = color)
                         is StoryOverlay.StickerOverlay -> it.copy(color = color)
+                        // El dibujo lleva color por trazo; encuesta/enlace no tienen color propio.
+                        is StoryOverlay.DrawOverlay -> it
+                        is StoryOverlay.PollOverlay -> it
+                        is StoryOverlay.LinkOverlay -> it
                     }
                 }
                 showColorPicker = false
@@ -328,6 +332,20 @@ private fun OverlayItem(
                             scale = (overlay.scale * zoom).coerceIn(0.5f, 3f),
                             rotation = overlay.rotation + rotation
                         )
+                        is StoryOverlay.PollOverlay -> overlay.copy(
+                            x = (overlay.x + pan.x / 1000f).coerceIn(0f, 1f),
+                            y = (overlay.y + pan.y / 1000f).coerceIn(0f, 1f),
+                            scale = (overlay.scale * zoom).coerceIn(0.5f, 3f),
+                            rotation = overlay.rotation + rotation
+                        )
+                        is StoryOverlay.LinkOverlay -> overlay.copy(
+                            x = (overlay.x + pan.x / 1000f).coerceIn(0f, 1f),
+                            y = (overlay.y + pan.y / 1000f).coerceIn(0f, 1f),
+                            scale = (overlay.scale * zoom).coerceIn(0.5f, 3f),
+                            rotation = overlay.rotation + rotation
+                        )
+                        // El dibujo es de lienzo completo: no se mueve por gesto.
+                        is StoryOverlay.DrawOverlay -> overlay
                     }
                     onUpdate(updated)
                 }
@@ -354,6 +372,29 @@ private fun OverlayItem(
                 Text(
                     text = overlay.emoji,
                     fontSize = (48 * overlay.scale).sp,
+                    modifier = Modifier
+                        .graphicsLayer(rotationZ = overlay.rotation)
+                )
+            }
+            is StoryOverlay.DrawOverlay -> {
+                // Los trazos se pintan sobre el bitmap al exportar; aqui no
+                // hay capa de dibujo interactiva en este editor legacy.
+            }
+            is StoryOverlay.PollOverlay -> {
+                Text(
+                    text = overlay.question,
+                    color = Color.White,
+                    fontSize = (20 * overlay.scale).sp,
+                    fontWeight = ComposeFontWeight.Bold,
+                    modifier = Modifier
+                        .graphicsLayer(rotationZ = overlay.rotation)
+                )
+            }
+            is StoryOverlay.LinkOverlay -> {
+                Text(
+                    text = overlay.label.ifBlank { overlay.url },
+                    color = Color.White,
+                    fontSize = (18 * overlay.scale).sp,
                     modifier = Modifier
                         .graphicsLayer(rotationZ = overlay.rotation)
                 )

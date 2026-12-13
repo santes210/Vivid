@@ -87,6 +87,7 @@ fun ChatScreen(
     viewModel: ChatViewModel = hiltViewModel()
 ) {
     val context = LocalContext.current
+    val msgFinishRecording = stringResource(R.string.chat_reel_finish_recording)
     val currentUserId = FirebaseAuth.getInstance().currentUser?.uid.orEmpty()
     val clipboardManager = LocalClipboardManager.current
     val animationsEnabled = LocalVividAnimationsEnabled.current
@@ -373,13 +374,13 @@ fun ChatScreen(
                                                 onOpenReel = { id ->
                                                     if (isRecording) {
                                                         android.widget.Toast.makeText(context,
-                                                            context.getString(R.string.chat_reel_finish_recording),
+                                                            msgFinishRecording,
                                                             android.widget.Toast.LENGTH_SHORT).show()
                                                     } else { viewerCollection = "reels"; viewerReelId = id }
                                                 },
                                                 onOpenPost = { id ->
                                                     if (!isRecording) { viewerCollection = "posts"; viewerReelId = id }
-                                                    else android.widget.Toast.makeText(context, context.getString(R.string.chat_reel_finish_recording), android.widget.Toast.LENGTH_SHORT).show()
+                                                    else android.widget.Toast.makeText(context, msgFinishRecording, android.widget.Toast.LENGTH_SHORT).show()
                                                 },
                                                 pauseMedia = viewerReelId != null,
                                                 onResignImage = { msg -> viewModel.refreshImageUrl(msg.id, msg.imageKey) },

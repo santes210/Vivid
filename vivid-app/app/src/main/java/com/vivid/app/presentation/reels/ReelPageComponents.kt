@@ -101,6 +101,8 @@ internal fun ReelPage(
     viewModel: ReelsViewModel = hiltViewModel()
 ) {
     val context = LocalContext.current
+    val msgSavedToGallery = androidx.compose.ui.res.stringResource(R.string.saved_to_gallery)
+    val msgSaveToGalleryFailed = androidx.compose.ui.res.stringResource(R.string.save_to_gallery_failed)
     val currentUserId = FirebaseAuth.getInstance().currentUser?.uid.orEmpty()
     val animationsEnabled = LocalVividAnimationsEnabled.current
     val haptics = rememberVividHaptics()
@@ -444,10 +446,7 @@ internal fun ReelPage(
                             )
                             Toast.makeText(
                                 context,
-                                context.getString(
-                                    if (result.isSuccess) R.string.saved_to_gallery
-                                    else R.string.save_to_gallery_failed
-                                ),
+                                if (result.isSuccess) msgSavedToGallery else msgSaveToGalleryFailed,
                                 Toast.LENGTH_SHORT
                             ).show()
                         }

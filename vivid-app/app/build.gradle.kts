@@ -269,6 +269,12 @@ android {
         checkReleaseBuilds = true
         // Los warnings siguen siendo warnings: solo los errores rompen el build.
         warningsAsErrors = false
+        // Media3 1.11 retiró @RequiresOptIn de @UnstableApi (el compilador ya
+        // no exige opt-in), pero el detector UnsafeOptInUsageError sigue
+        // pidiéndolo por declaración y propagándolo a cada llamador (cascada
+        // sin convergencia sobre APIs que la librería ya estabilizó). Es un
+        // falso positivo para esta versión: se desactiva SOLO este check.
+        disable += "UnsafeOptInUsageError"
         // AGP 9.5: los setters htmlReport/xmlReport/sarifReport están
         // deprecados (los reportes se generan siempre; el workflow los
         // recoge como artefactos). No se configuran aquí.
@@ -310,8 +316,9 @@ kotlin {
             // Transiciones de elemento compartido (grid → detalle,
             // avatar → perfil): ui/motion/VividSharedTransition.kt.
             "-opt-in=androidx.compose.animation.ExperimentalSharedTransitionApi"
-            // Media3 UnstableApi ya no es un opt-in marker en 1.11+ (warning
-            // en CI): la anotación sigue existiendo, sin exigir opt-in.
+            // Media3 UnstableApi: el compilador ya no lo exige como marker
+            // (1.11+), pero lint (UnsafeOptInUsageError) sí pide @OptIn por
+            // declaración — están anotados en cada sitio de uso.
         )
     }
 }

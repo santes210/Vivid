@@ -381,6 +381,10 @@ internal fun StoryReplyContent(message: Message, isMine: Boolean) {
 
 @Composable
 internal fun MessageMetaRow(message: Message, isMine: Boolean, showResignVoice: Boolean = false, onResignVoice: (Message) -> Unit = {}) {
+    // Local observable: Locale.getDefault() en un composable no es
+    // configuration-aware (lint NonObservableLocale) y quedaría stale si
+    // el usuario cambia el idioma del sistema con el chat abierto.
+    val locale = androidx.compose.ui.platform.LocalLocale.current.platformLocale
     val metaColor = if (isMine) MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.6f) else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f)
     Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.End) {
         if (message.isEdited) {
@@ -392,7 +396,7 @@ internal fun MessageMetaRow(message: Message, isMine: Boolean, showResignVoice: 
             Spacer(Modifier.width(VividSpace.xxs))
         }
         Text(
-            text = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(message.timestamp)),
+            text = SimpleDateFormat("HH:mm", locale).format(Date(message.timestamp)),
             style = MaterialTheme.typography.labelSmall,
             color = metaColor
         )

@@ -48,6 +48,11 @@ internal fun ContentShareSheet(
     viewModel: ReelShareViewModel = hiltViewModel()
 ) {
     val context = LocalContext.current
+    val shareChooserTitle = stringResource(R.string.content_share_title)
+    val msgWhatsappMissing = stringResource(R.string.reel_share_whatsapp_missing)
+    val msgShareExternalError = stringResource(R.string.reel_share_external_error)
+    val msgLinkCopied = stringResource(R.string.reel_share_copied)
+    val msgTextCopied = stringResource(R.string.reel_tools_text_copied)
     val clipboard = LocalClipboardManager.current
     val recipients by viewModel.recipients.collectAsState()
     val loading by viewModel.loading.collectAsState()
@@ -81,9 +86,9 @@ internal fun ContentShareSheet(
             if (whatsapp) {
                 try { context.startActivity(Intent(intent).setPackage("com.whatsapp")) }
                 catch (_: android.content.ActivityNotFoundException) { context.startActivity(Intent(intent).setPackage("com.whatsapp.w4b")) }
-            } else context.startActivity(Intent.createChooser(intent, context.getString(R.string.content_share_title)))
+            } else context.startActivity(Intent.createChooser(intent, shareChooserTitle))
         } catch (_: Exception) {
-            notice = context.getString(if (whatsapp) R.string.reel_share_whatsapp_missing else R.string.reel_share_external_error)
+            notice = if (whatsapp) msgWhatsappMissing else msgShareExternalError
         }
     }
 
@@ -148,11 +153,11 @@ internal fun ContentShareSheet(
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     item { ShareAction(Icons.AutoMirrored.Filled.Chat, "WhatsApp") { share(true) } }
                     item { ShareAction(Icons.Default.ContentCopy, stringResource(R.string.reel_share_copy)) {
-                        clipboard.setText(AnnotatedString(link)); notice = context.getString(R.string.reel_share_copied)
+                        clipboard.setText(AnnotatedString(link)); notice = msgLinkCopied
                     } }
                     item { ShareAction(Icons.Default.MoreHoriz, stringResource(R.string.reel_share_more)) { share(false) } }
                     if (content.caption.isNotBlank()) item { ShareAction(Icons.Default.TextFields, stringResource(R.string.reel_tools_copy_text)) {
-                        clipboard.setText(AnnotatedString(content.caption)); notice = context.getString(R.string.reel_tools_text_copied)
+                        clipboard.setText(AnnotatedString(content.caption)); notice = msgTextCopied
                     } }
                 }
                 if (playbackControls) Surface(shape = VividExpressiveShapes.MediumCard, color = MaterialTheme.colorScheme.surfaceContainerHighest) {

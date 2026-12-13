@@ -390,6 +390,8 @@ internal fun PostCard(
     val haptics = rememberVividHaptics()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val msgSavedToGallery = stringResource(R.string.saved_to_gallery)
+    val msgSaveToGalleryFailed = stringResource(R.string.save_to_gallery_failed)
 
     Column(modifier = Modifier.fillMaxWidth()) {
         // ── Header ──
@@ -457,10 +459,7 @@ internal fun PostCard(
                                 )
                                 Toast.makeText(
                                     context,
-                                    context.getString(
-                                        if (result.isSuccess) R.string.saved_to_gallery
-                                        else R.string.save_to_gallery_failed
-                                    ),
+                                    if (result.isSuccess) msgSavedToGallery else msgSaveToGalleryFailed,
                                     Toast.LENGTH_SHORT
                                 ).show()
                             }

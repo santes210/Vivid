@@ -101,6 +101,9 @@ fun StoryViewerRoute(
 ) {
     val db = FirebaseFirestore.getInstance()
     val context = LocalContext.current
+    val msgStoryLikeFailed = stringResource(R.string.story_like_failed)
+    val msgStoryReplySent = stringResource(R.string.story_reply_sent)
+    val msgStoryReplyFailed = stringResource(R.string.story_reply_failed)
     val currentUserId = FirebaseAuth.getInstance().currentUser?.uid.orEmpty()
     val scope = rememberCoroutineScope()
 
@@ -420,9 +423,9 @@ fun StoryViewerRoute(
                                                         .document(currentUserId).update("liked", wanted).await()
                                                 }
                                             } catch (_: kotlinx.coroutines.TimeoutCancellationException) {
-                                                snackbarHostState.showSnackbar(context.getString(R.string.story_like_failed))
+                                                snackbarHostState.showSnackbar(msgStoryLikeFailed)
                                             } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
-                                            catch (_: Exception) { snackbarHostState.showSnackbar(context.getString(R.string.story_like_failed)) }
+                                            catch (_: Exception) { snackbarHostState.showSnackbar(msgStoryLikeFailed) }
                                             finally { liking = false }
                                         }
                                     }) {
@@ -439,8 +442,7 @@ fun StoryViewerRoute(
                                         interactions.reply(currentStory.id, currentStory.userId, txt) { success ->
                                             isSendingReply = false
                                             if (success) replyText = ""
-                                            scope.launch { snackbarHostState.showSnackbar(context.getString(
-                                                if (success) R.string.story_reply_sent else R.string.story_reply_failed)) }
+                                            scope.launch { snackbarHostState.showSnackbar(if (success) msgStoryReplySent else msgStoryReplyFailed) }
                                         }
                                     },
                                     enabled = replyText.isNotBlank() && !isSendingReply,

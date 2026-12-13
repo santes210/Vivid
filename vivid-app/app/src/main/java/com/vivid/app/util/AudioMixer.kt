@@ -131,7 +131,14 @@ object AudioMixer {
             info.offset = 0
             info.size = sampleSize
             info.presentationTimeUs = sampleTime
-            info.flags = extractor.sampleFlags
+            // BufferInfo (muxer) usa constantes BUFFER_FLAG_*, no las
+            // SAMPLE_FLAG_* del extractor (lint WrongConstant): el sync se
+            // mapea a KEY_FRAME; el resto (encrypted/partial) no aplica al muxear.
+            info.flags = if (extractor.sampleFlags and MediaExtractor.SAMPLE_FLAG_SYNC != 0) {
+                MediaCodec.BUFFER_FLAG_KEY_FRAME
+            } else {
+                0
+            }
             muxer.writeSampleData(muxerTrackIndex, java.nio.ByteBuffer.wrap(buffer, 0, sampleSize), info)
             extractor.advance()
         }

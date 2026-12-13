@@ -330,9 +330,12 @@ class VividMessagingService : FirebaseMessagingService() {
                     NotificationManager.IMPORTANCE_HIGH
                 ).apply {
                     description = "Notificaciones de mensajes directos"
-                    // Bubbles: explícito por si el usuario tuvo una versión
-                    // anterior con otro valor (es sticky en el channel).
-                    setAllowBubbles(true)
+                    // Bubbles (API 29+): explícito por si el usuario tuvo una
+                    // versión anterior con otro valor (es sticky en el channel).
+                    // En API 26-28 el canal existe pero sin Bubbles (lint NewApi).
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                        setAllowBubbles(true)
+                    }
                 },
                 NotificationChannel(
                     "general_channel",

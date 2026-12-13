@@ -56,6 +56,7 @@ fun SettingsScreen(
     val firestore = FirebaseFirestore.getInstance()
     val user = auth.currentUser
     val context = LocalContext.current
+    val themeChangedTemplate = stringResource(R.string.theme_changed, "%1\$s")
     val clipboardManager = LocalClipboardManager.current
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
@@ -889,7 +890,7 @@ fun SettingsScreen(
             context = context,
             selectedThemeOption = selectedThemeOption,
             onDismiss = { showThemeDialog = false },
-            onThemeChanged = { scope.launch { snackbarHostState.showSnackbar(context.getString(R.string.theme_changed, it)) } }
+            onThemeChanged = { scope.launch { snackbarHostState.showSnackbar(String.format(themeChangedTemplate, it)) } }
         )
     }
 

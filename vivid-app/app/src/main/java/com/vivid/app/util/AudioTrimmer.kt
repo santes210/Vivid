@@ -197,7 +197,12 @@ object AudioTrimmer {
                 info.offset = 0
                 info.size = sampleSize
                 info.presentationTimeUs = sampleTime - startUs
-                info.flags = extractor.sampleFlags
+                // Mismo mapeo que AudioMixer: BUFFER_FLAG_* (muxer), no SAMPLE_FLAG_*.
+                info.flags = if (extractor.sampleFlags and MediaExtractor.SAMPLE_FLAG_SYNC != 0) {
+                    MediaCodec.BUFFER_FLAG_KEY_FRAME
+                } else {
+                    0
+                }
 
                 muxer.writeSampleData(muxerTrackIndex, buffer, info)
                 extractor.advance()
