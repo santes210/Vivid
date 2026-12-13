@@ -29,6 +29,7 @@ sealed interface CreatePostUiState {
     data class UploadingAudio(val percent: Int) : CreatePostUiState
     data object SavingMetadata : CreatePostUiState
     data object Success : CreatePostUiState
+    data object Scheduled : CreatePostUiState
     data class Error(val message: String) : CreatePostUiState
 }
 
@@ -347,6 +348,101 @@ class CreatePostViewModel @Inject constructor(
             } catch (e: Exception) {
                 Log.e(TAG, "Error publicando post de texto", e)
                 _state.value = CreatePostUiState.Error(e.message ?: "Error al publicar")
+            }
+        }
+    }
+
+    /** Programa un post de texto: persiste el borrador y encola el worker. */
+    fun scheduleTextPost(
+        context: Context,
+        text: String,
+        publishAt: Long,
+        visibility: PostVisibility = PostVisibility.PUBLIC,
+        textStyleId: String = "sunset",
+        pollQuestion: String = "",
+        pollOptionA: String = "",
+        pollOptionB: String = ""
+    ) {
+        viewModelScope.launch {
+            try {
+                val user = auth.currentUser
+                    ?: throw IllegalStateException("No hay sesión activa")
+                require(publishAt > System.currentTimeMillis()) { "Elige una hora futura" }
+                val cleanText = text.trim().take(2000)
+                require(cleanText.isNotEmpty()) { "Escribe el texto del post" }
+                _state.value = CreatePostUiState.SavingMetadata
+                com.vivid.app.util.ScheduledPostScheduler.schedule(
+                    context,
+                    com.vivid.app.util.ScheduledPostDraft(
+                        publishAt = publishAt,
+                        authorUid = user.uid,
+                        kind = "text",
+                        caption = cleanText,
+                        textStyleId = textStyleId,
+                        visibility = visibility.value,
+                        pollQuestion = pollQuestion.trim(),
+                        pollOptionA = pollOptionA.trim(),
+                        pollOptionB = pollOptionB.trim()
+                    )
+                )
+                _state.value = CreatePostUiState.Scheduled
+            } catch (e: Exception) {
+                _state.value = CreatePostUiState.Error(e.message ?: "No se pudo programar")
+            }
+        }
+    }
+
+    /**
+     * Programa un post de foto: copia la imagen YA comprimida a filesDir para
+     * que sobreviva a que el usuario cierre la app o revoque el acceso a la
+     * galería. La música/recorte/filtros interactivos no se programan.
+     */
+    fun schedulePhotoPost(
+        context: Context,
+        imageUri: Uri,
+        caption: String,
+        publishAt: Long,
+        visibility: PostVisibility = PostVisibility.PUBLIC,
+        altText: String = "",
+        pollQuestion: String = "",
+        pollOptionA: String = "",
+        pollOptionB: String = ""
+    ) {
+        viewModelScope.launch {
+            try {
+                val user = auth.currentUser
+                    ?: throw IllegalStateException("No hay sesión activa")
+                require(publishAt > System.currentTimeMillis()) { "Elige una hora futura" }
+                _state.value = CreatePostUiState.Compressing(30)
+                val id = java.util.UUID.randomUUID().toString()
+                val dir = File(context.filesDir, "scheduled").apply { mkdirs() }
+                val dest = File(dir, "img_$id.jpg")
+                val ok = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    ImageCompressor.compressToFile(imageUri, context, dest)
+                }
+                if (!ok || !dest.exists() || dest.length() == 0L) {
+                    throw IllegalStateException("No se pudo preparar la foto para programar")
+                }
+                _state.value = CreatePostUiState.SavingMetadata
+                com.vivid.app.util.ScheduledPostScheduler.schedule(
+                    context,
+                    com.vivid.app.util.ScheduledPostDraft(
+                        id = id,
+                        publishAt = publishAt,
+                        authorUid = user.uid,
+                        kind = "photo",
+                        caption = caption.trim(),
+                        visibility = visibility.value,
+                        altText = altText.trim().take(1000),
+                        pollQuestion = pollQuestion.trim(),
+                        pollOptionA = pollOptionA.trim(),
+                        pollOptionB = pollOptionB.trim(),
+                        imagePath = dest.absolutePath
+                    )
+                )
+                _state.value = CreatePostUiState.Scheduled
+            } catch (e: Exception) {
+                _state.value = CreatePostUiState.Error(e.message ?: "No se pudo programar")
             }
         }
     }

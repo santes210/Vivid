@@ -1,0 +1,245 @@
+package com.vivid.app.util
+
+import android.content.Context
+import android.util.Base64
+import android.util.Log
+import androidx.work.Constraints
+import androidx.work.CoroutineWorker
+import androidx.work.ExistingWorkPolicy
+import androidx.work.NetworkType
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.WorkManager
+import androidx.work.WorkerParameters
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.firestore.FieldValue
+import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.SetOptions
+import kotlinx.coroutines.tasks.await
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.util.UUID
+import java.util.concurrent.TimeUnit
+
+/**
+ * Borrador de post programado, persistido en SharedPreferences como JSON.
+ * La foto (si la hay) va YA comprimida en filesDir/scheduled/ para que el
+ * worker no dependa de URIs de la galería (que pueden revocarse).
+ */
+data class ScheduledPostDraft(
+    val id: String = UUID.randomUUID().toString(),
+    val publishAt: Long,
+    val authorUid: String,
+    val kind: String, // "text" | "photo"
+    val caption: String = "",
+    val textStyleId: String = "sunset",
+    val visibility: String = "public",
+    val altText: String = "",
+    val pollQuestion: String = "",
+    val pollOptionA: String = "",
+    val pollOptionB: String = "",
+    val imagePath: String = ""
+) {
+    fun toJson(): JSONObject = JSONObject().apply {
+        put("id", id); put("publishAt", publishAt); put("authorUid", authorUid)
+        put("kind", kind); put("caption", caption); put("textStyleId", textStyleId)
+        put("visibility", visibility); put("altText", altText)
+        put("pollQuestion", pollQuestion); put("pollOptionA", pollOptionA); put("pollOptionB", pollOptionB)
+        put("imagePath", imagePath)
+    }
+
+    companion object {
+        fun fromJson(obj: JSONObject): ScheduledPostDraft = ScheduledPostDraft(
+            id = obj.optString("id"),
+            publishAt = obj.optLong("publishAt"),
+            authorUid = obj.optString("authorUid"),
+            kind = obj.optString("kind", "text"),
+            caption = obj.optString("caption"),
+            textStyleId = obj.optString("textStyleId", "sunset"),
+            visibility = obj.optString("visibility", "public"),
+            altText = obj.optString("altText"),
+            pollQuestion = obj.optString("pollQuestion"),
+            pollOptionA = obj.optString("pollOptionA"),
+            pollOptionB = obj.optString("pollOptionB"),
+            imagePath = obj.optString("imagePath")
+        )
+    }
+}
+
+object ScheduledPostStore {
+    private const val PREFS = "scheduled_posts"
+    private const val KEY_ITEMS = "items"
+
+    fun load(context: Context): List<ScheduledPostDraft> {
+        val raw = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getString(KEY_ITEMS, null) ?: return emptyList()
+        return runCatching {
+            val arr = JSONArray(raw)
+            (0 until arr.length()).map { fromJsonSafe(arr.optJSONObject(it)) }.filterNotNull()
+        }.getOrDefault(emptyList()).sortedBy { it.publishAt }
+    }
+
+    fun get(context: Context, id: String): ScheduledPostDraft? =
+        load(context).firstOrNull { it.id == id }
+
+    fun save(context: Context, draft: ScheduledPostDraft) {
+        val items = load(context).filter { it.id != draft.id } + draft
+        persist(context, items)
+    }
+
+    fun remove(context: Context, id: String) {
+        persist(context, load(context).filter { it.id != id })
+    }
+
+    private fun fromJsonSafe(obj: JSONObject?): ScheduledPostDraft? {
+        if (obj == null) return null
+        return runCatching { ScheduledPostDraft.fromJson(obj) }.getOrNull()
+    }
+
+    private fun persist(context: Context, items: List<ScheduledPostDraft>) {
+        val arr = JSONArray()
+        items.forEach { arr.put(it.toJson()) }
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit().putString(KEY_ITEMS, arr.toString()).apply()
+    }
+}
+
+object ScheduledPostScheduler {
+    fun schedule(context: Context, draft: ScheduledPostDraft) {
+        ScheduledPostStore.save(context, draft)
+        enqueue(context, draft)
+    }
+
+    fun cancel(context: Context, id: String) {
+        val draft = ScheduledPostStore.get(context, id)
+        ScheduledPostStore.remove(context, id)
+        draft?.imagePath?.takeIf { it.isNotBlank() }?.let { runCatching { File(it).delete() } }
+        WorkManager.getInstance(context.applicationContext).cancelUniqueWork(workName(id))
+    }
+
+    fun workName(id: String): String = "scheduled_post:$id"
+
+    private fun enqueue(context: Context, draft: ScheduledPostDraft) {
+        val delayMs = (draft.publishAt - System.currentTimeMillis()).coerceAtLeast(0L)
+        val data = androidx.work.Data.Builder()
+            .putString(ScheduledPostWorker.KEY_ID, draft.id)
+            .build()
+        val request = OneTimeWorkRequestBuilder<ScheduledPostWorker>()
+            .setInitialDelay(delayMs, TimeUnit.MILLISECONDS)
+            .setConstraints(
+                Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
+            )
+            .setInputData(data)
+            .addTag("scheduled_posts")
+            .build()
+        WorkManager.getInstance(context.applicationContext).enqueueUniqueWork(
+            workName(draft.id),
+            ExistingWorkPolicy.REPLACE,
+            request
+        )
+        Log.d("ScheduledPosts", "Programado ${draft.id} en ${delayMs}ms")
+    }
+}
+
+class ScheduledPostWorker(context: Context, params: WorkerParameters) :
+    CoroutineWorker(context, params) {
+
+    override suspend fun doWork(): Result {
+        val id = inputData.getString(KEY_ID) ?: return Result.failure()
+        val draft = ScheduledPostStore.get(applicationContext, id) ?: return Result.success()
+        val user = FirebaseAuth.getInstance().currentUser
+        // Sin sesión o con otra cuenta: nunca publicar bajo otra identidad.
+        if (user == null || user.uid != draft.authorUid) {
+            return if (runAttemptCount < 3) Result.retry() else Result.failure()
+        }
+        return try {
+            publish(draft)
+            ScheduledPostStore.remove(applicationContext, draft.id)
+            draft.imagePath.takeIf { it.isNotBlank() }?.let { runCatching { File(it).delete() } }
+            Result.success()
+        } catch (e: Exception) {
+            Log.w("ScheduledPostWorker", "Fallo publicando programado $id (intento $runAttemptCount)", e)
+            if (runAttemptCount < 5) Result.retry() else Result.failure()
+        }
+    }
+
+    private suspend fun publish(draft: ScheduledPostDraft) {
+        val firestore = FirebaseFirestore.getInstance()
+        val uid = draft.authorUid
+        val userDoc = firestore.collection("users").document(uid).get().await()
+        val username = userDoc.getString("username")
+            ?: FirebaseAuth.getInstance().currentUser?.displayName
+            ?: FirebaseAuth.getInstance().currentUser?.email?.substringBefore('@')
+            ?: "usuario"
+        val isPrivate = userDoc.getBoolean("isPrivate") ?: false
+        val postId = "post_${uid}_${System.currentTimeMillis()}"
+        val now = System.currentTimeMillis()
+
+        val data = mutableMapOf<String, Any>(
+            "userId" to uid,
+            "username" to username,
+            "isPrivate" to isPrivate,
+            "caption" to draft.caption,
+            "altText" to draft.altText,
+            "captionFold" to TextFold.fold(draft.caption),
+            "likesCount" to 0L,
+            "commentsCount" to 0L,
+            "timestamp" to now,
+            "hashtags" to Hashtags.extract(draft.caption),
+            "visibility" to draft.visibility
+        )
+        if (draft.pollQuestion.isNotBlank()) {
+            data["pollQuestion"] = draft.pollQuestion
+            data["pollOptionA"] = draft.pollOptionA
+            data["pollOptionB"] = draft.pollOptionB
+        }
+
+        if (draft.kind == "photo") {
+            val file = File(draft.imagePath)
+            require(file.exists() && file.length() > 0) { "La foto programada ya no existe" }
+            val storageKey = "posts/$uid/$now.jpg"
+            var uploadedUrl = ""
+            runCatching {
+                val storage = dagger.hilt.android.EntryPointAccessors.fromApplication(
+                    applicationContext,
+                    com.vivid.app.di.VividCacheEntryPoint::class.java
+                ).storageProvider()
+                uploadedUrl = storage.uploadFile(file.absolutePath, storageKey)
+            }
+            if (uploadedUrl.isNotBlank()) {
+                data["imageUrl"] = uploadedUrl
+                data["storageKey"] = storageKey
+                data["provider"] = "backblaze-direct"
+            } else {
+                // Fallback base64 solo si cabe (foto ya comprimida al programar).
+                val bytes = file.readBytes()
+                require(bytes.size <= 900_000) { "Foto demasiado grande sin almacenamiento" }
+                data["imageBase64"] = Base64.encodeToString(bytes, Base64.NO_WRAP)
+                data["provider"] = "scheduled-local"
+            }
+        } else {
+            data["postType"] = "text"
+            data["textStyle"] = draft.textStyleId
+            data["imageUrl"] = ""
+            data["videoUrl"] = ""
+            data["storageKey"] = ""
+            data["provider"] = "text"
+        }
+
+        firestore.collection("posts").document(postId).set(data).await()
+        runCatching {
+            firestore.collection("users").document(uid)
+                .set(
+                    mapOf(
+                        "postsCount" to FieldValue.increment(1),
+                        "updatedAt" to System.currentTimeMillis()
+                    ),
+                    SetOptions.merge()
+                ).await()
+        }
+    }
+
+    companion object {
+        const val KEY_ID = "scheduled_id"
+    }
+}

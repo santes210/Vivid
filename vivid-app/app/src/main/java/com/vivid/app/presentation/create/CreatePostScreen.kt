@@ -5,6 +5,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -26,6 +27,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -85,6 +87,11 @@ fun CreatePostScreen(
     var cropRatio by remember { mutableStateOf<Float?>(null) }
     var photoFilter by remember { mutableStateOf(PhotoFilterPreset.NONE) }
     val publishScope = rememberCoroutineScope()
+    // Programación de publicaciones (WorkManager + borrador persistido).
+    var showScheduleDialog by remember { mutableStateOf(false) }
+    var schedulePreset by remember { mutableIntStateOf(1) }
+    var scheduledItems by remember { mutableStateOf<List<com.vivid.app.util.ScheduledPostDraft>>(emptyList()) }
+    var scheduledRefreshKey by remember { mutableIntStateOf(0) }
     var isUploading by remember { mutableStateOf(false) }
     var uploadProgress by remember { mutableStateOf("") }
     var errorMessage by remember { mutableStateOf<String?>(null) }
@@ -102,6 +109,9 @@ fun CreatePostScreen(
     var showTrimSheet by remember { mutableStateOf(false) }
 
     val context = LocalContext.current
+    LaunchedEffect(scheduledRefreshKey) {
+        scheduledItems = com.vivid.app.util.ScheduledPostStore.load(context)
+    }
     val publishInteraction = remember { MutableInteractionSource() }
     val currentBackStackEntry by navController.currentBackStackEntryAsState()
     val capturedPhotoPathState = currentBackStackEntry
@@ -122,6 +132,14 @@ fun CreatePostScreen(
                 isUploading = false
                 uploadProgress = "¡Publicado!"
                 viewModel.reset()
+                onPostCreated()
+                navController.popBackStack()
+            }
+            is CreatePostUiState.Scheduled -> {
+                isUploading = false
+                uploadProgress = "¡Programado!"
+                viewModel.reset()
+                scheduledRefreshKey++
                 onPostCreated()
                 navController.popBackStack()
             }
@@ -856,6 +874,74 @@ fun CreatePostScreen(
                 }
             }
 
+            // -- Programar para más tarde --
+            Spacer(Modifier.height(VividSpace.xs))
+            OutlinedButton(
+                onClick = { showScheduleDialog = true },
+                enabled = !isUploading && !draftBusy &&
+                    selectedContentType == CreateContentType.POST &&
+                    ((selectedImageUri != null) || (textOnly && caption.isNotBlank())),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp),
+                shape = VividExpressiveShapes.SecondaryButton
+            ) {
+                Icon(Icons.Default.Schedule, contentDescription = null)
+                Spacer(Modifier.width(VividSpace.xs))
+                Text("Programar publicación")
+            }
+
+            if (scheduledItems.isNotEmpty()) {
+                Spacer(Modifier.height(VividSpace.s))
+                Text(
+                    "Programados",
+                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(Modifier.height(VividSpace.xxs))
+                val dateLocale = androidx.compose.ui.platform.LocalLocale.current.platformLocale
+                scheduledItems.forEach { item ->
+                    Surface(
+                        shape = VividExpressiveShapes.SmallCard,
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = VividSpace.xxs)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = VividSpace.s, vertical = VividSpace.xs),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                if (item.kind == "photo") Icons.Default.Image else Icons.Default.Article,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(Modifier.width(VividSpace.xs))
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    item.caption.ifBlank { if (item.kind == "photo") "Foto" else "Post" }.take(60),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    maxLines = 1
+                                )
+                                Text(
+                                    java.text.SimpleDateFormat("d MMM · HH:mm", dateLocale).format(java.util.Date(item.publishAt)),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            TextButton(onClick = {
+                                com.vivid.app.util.ScheduledPostScheduler.cancel(context, item.id)
+                                scheduledRefreshKey++
+                            }) {
+                                Text("Cancelar", color = MaterialTheme.colorScheme.error)
+                            }
+                        }
+                    }
+                }
+            }
+
             errorMessage?.let { msg ->
                 Spacer(Modifier.height(VividSpace.s))
                 Card(
@@ -873,6 +959,92 @@ fun CreatePostScreen(
 
             Spacer(Modifier.height(VividSpace.l))
         }
+    }
+
+    if (showScheduleDialog) {
+        AlertDialog(
+            onDismissRequest = { showScheduleDialog = false },
+            title = { Text("Programar publicación") },
+            text = {
+                Column {
+                    Text(
+                        if (textOnly) "Se publicará automáticamente a la hora elegida."
+                        else "Se publicará la foto elegida (sin música, recorte ni filtros) a la hora elegida.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(Modifier.height(VividSpace.s))
+                    listOf(
+                        0 to "En 1 hora",
+                        1 to "Mañana a las 9:00",
+                        2 to "En 3 días a las 9:00"
+                    ).forEach { (index, label) ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(VividExpressiveShapes.SmallCard)
+                                .background(
+                                    if (schedulePreset == index) MaterialTheme.colorScheme.primaryContainer
+                                    else androidx.compose.ui.graphics.Color.Transparent
+                                )
+                                .clickable { schedulePreset = index }
+                                .padding(vertical = VividSpace.xxs),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            RadioButton(
+                                selected = schedulePreset == index,
+                                onClick = { schedulePreset = index }
+                            )
+                            Text(label, style = MaterialTheme.typography.bodyLarge)
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                Button(onClick = {
+                    showScheduleDialog = false
+                    val pollQ = if (pollEnabled) pollQuestion.trim() else ""
+                    val pollA = if (pollEnabled) pollOptionA.trim() else ""
+                    val pollB = if (pollEnabled) pollOptionB.trim() else ""
+                    val publishAt = scheduledPresetMillis(schedulePreset)
+                    if (textOnly && caption.isNotBlank()) {
+                        isUploading = true
+                        errorMessage = null
+                        uploadProgress = "Programando…"
+                        viewModel.scheduleTextPost(
+                            context = context,
+                            text = caption,
+                            publishAt = publishAt,
+                            visibility = audience,
+                            textStyleId = com.vivid.app.presentation.feed.TextPostStyles.styles[textStyleIndex].id,
+                            pollQuestion = pollQ,
+                            pollOptionA = pollA,
+                            pollOptionB = pollB
+                        )
+                    } else if (selectedImageUri != null) {
+                        isUploading = true
+                        errorMessage = null
+                        uploadProgress = "Programando…"
+                        viewModel.schedulePhotoPost(
+                            context = context,
+                            imageUri = selectedImageUri!!,
+                            caption = caption,
+                            publishAt = publishAt,
+                            visibility = audience,
+                            altText = altText,
+                            pollQuestion = pollQ,
+                            pollOptionA = pollA,
+                            pollOptionB = pollB
+                        )
+                    }
+                }) { Text("Programar") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showScheduleDialog = false }) {
+                    Text(stringResource(R.string.action_cancel))
+                }
+            }
+        )
     }
 
     if (showMusicSheet) {
@@ -935,6 +1107,26 @@ fun CreatePostScreen(
                 pendingTrimTrack = null
             }
         )
+    }
+}
+
+/** Marca temporal de publicación para cada preset del diálogo de programación. */
+private fun scheduledPresetMillis(preset: Int): Long {
+    val cal = java.util.Calendar.getInstance()
+    return when (preset) {
+        0 -> cal.apply { add(java.util.Calendar.HOUR_OF_DAY, 1) }.timeInMillis
+        2 -> cal.apply {
+            add(java.util.Calendar.DAY_OF_YEAR, 3)
+            set(java.util.Calendar.HOUR_OF_DAY, 9)
+            set(java.util.Calendar.MINUTE, 0)
+            set(java.util.Calendar.SECOND, 0)
+        }.timeInMillis
+        else -> cal.apply {
+            add(java.util.Calendar.DAY_OF_YEAR, 1)
+            set(java.util.Calendar.HOUR_OF_DAY, 9)
+            set(java.util.Calendar.MINUTE, 0)
+            set(java.util.Calendar.SECOND, 0)
+        }.timeInMillis
     }
 }
 
