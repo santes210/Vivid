@@ -196,6 +196,13 @@ class ProfileViewModel @Inject constructor(
      * reels): una petición al Worker en vez de una por miniatura. Devuelve
      * vacío ante cualquier fallo para conservar las URLs guardadas.
      */
+    /** Archiva/restaura un post propio desde la pestaña Archivo del perfil. */
+    suspend fun setPostArchived(postId: String, archived: Boolean) {
+        runCatching {
+            firestore.collection("posts").document(postId).update("archived", archived).await()
+        }
+    }
+
     suspend fun signUrls(keys: Collection<String>): Map<String, String> = try {
         storage.signDownloadUrls(keys)
     } catch (e: kotlinx.coroutines.CancellationException) {

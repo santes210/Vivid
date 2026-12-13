@@ -163,6 +163,8 @@ internal fun mapExplorePost(doc: DocumentSnapshot, blockedUserIds: Set<String>):
     // legacy no tienen el campo) así que se descarta aquí, por página.
     val visibility = doc.getString("visibility") ?: PostVisibility.PUBLIC.value
     if (visibility == PostVisibility.FRIENDS.value) return null
+    // Archivado por su autor: fuera de Explorar (y de la búsqueda, que reusa este mapeo).
+    if (doc.getBoolean("archived") == true) return null
     return PostData(
         id = id,
         userId = userId,
@@ -188,6 +190,11 @@ internal fun mapExplorePost(doc: DocumentSnapshot, blockedUserIds: Set<String>):
             ?.map { Hashtags.normalize(it) }
             ?.filter { it.isNotEmpty() }
             .orEmpty(),
-        visibility = visibility
+        visibility = visibility,
+        archived = doc.getBoolean("archived") == true,
+        isTextPost = doc.getString("postType") == "text",
+        pollQuestion = doc.getString("pollQuestion").orEmpty(),
+        pollOptionA = doc.getString("pollOptionA").orEmpty(),
+        pollOptionB = doc.getString("pollOptionB").orEmpty()
     )
 }

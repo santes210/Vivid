@@ -320,6 +320,13 @@ class FeedViewModel @Inject constructor(
     suspend fun deleteRemoteFile(storageKey: String): Boolean =
         runCatching { storage.deleteFile(storageKey) }.getOrDefault(false)
 
+    /** Archiva/restaura un post propio (campo `archived`; las reglas solo dejan verlo al autor). */
+    suspend fun setPostArchived(postId: String, archived: Boolean) {
+        runCatching {
+            firestore.collection("posts").document(postId).update("archived", archived).await()
+        }
+    }
+
     /**
      * Saves visible posts to the Room cache (with cache timestamp).
      * Called when the feed receives data from Firestore.
@@ -360,6 +367,7 @@ class FeedViewModel @Inject constructor(
                 musicUrl = preferResignedUrl(post.musicUrl, existing?.musicUrl),
                 musicStorageKey = post.musicStorageKey,
                 hashtags = Hashtags.joinForCache(post.hashtags),
+                archived = post.archived,
                 cachedAt = now
             )
         })

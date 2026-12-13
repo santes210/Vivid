@@ -767,6 +767,8 @@ fun ContenidoSettingsScreen(onBack: () -> Unit, onOpenMusicPlayer: () -> Unit = 
     val (discovery, discoveryStore) = rememberFeedPreferences(user?.uid.orEmpty())
     var mutedNames by remember(user?.uid) { mutableStateOf<Map<String, String>>(emptyMap()) }
     var showResetDiscovery by remember { mutableStateOf(false) }
+    var showMutedWordsDialog by remember { mutableStateOf(false) }
+    var newMutedWord by remember { mutableStateOf("") }
     val msgDiscoveryResetDone = stringResource(com.vivid.app.R.string.settings_discovery_reset_done)
     LaunchedEffect(discovery.mutedAuthors) {
         val missing = discovery.mutedAuthors.filterNot { it in mutedNames }
@@ -819,6 +821,14 @@ fun ContenidoSettingsScreen(onBack: () -> Unit, onOpenMusicPlayer: () -> Unit = 
             item {
                 VividSettingsGroup(title = stringResource(com.vivid.app.R.string.settings_discovery_title)) {
                     VividSettingsItem(
+                        title = stringResource(com.vivid.app.R.string.action_words_muted),
+                        subtitle = stringResource(com.vivid.app.R.string.muted_word_hint),
+                        icon = Icons.Outlined.Block,
+                        value = discovery.mutedWords.size.toString(),
+                        onClick = { showMutedWordsDialog = true },
+                        showDivider = true
+                    )
+                    VividSettingsItem(
                         title = stringResource(com.vivid.app.R.string.settings_discovery_hidden),
                         subtitle = stringResource(com.vivid.app.R.string.discovery_reset_explanation),
                         icon = Icons.Outlined.VisibilityOff,
@@ -862,6 +872,55 @@ fun ContenidoSettingsScreen(onBack: () -> Unit, onOpenMusicPlayer: () -> Unit = 
                 }
             }
         }
+    }
+
+    if (showMutedWordsDialog) {
+        VividAlertDialog(
+            onDismissRequest = { showMutedWordsDialog = false },
+            title = { Text(stringResource(com.vivid.app.R.string.action_words_muted)) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(VividSpace.xs)) {
+                    Text(
+                        stringResource(com.vivid.app.R.string.muted_word_hint),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        OutlinedTextField(
+                            value = newMutedWord,
+                            onValueChange = { newMutedWord = it },
+                            modifier = Modifier.weight(1f),
+                            singleLine = true,
+                            label = { Text("Nueva palabra") }
+                        )
+                        TextButton(
+                            enabled = newMutedWord.isNotBlank(),
+                            onClick = {
+                                discoveryStore.addMutedWord(newMutedWord)
+                                newMutedWord = ""
+                            }
+                        ) { Text(stringResource(com.vivid.app.R.string.action_add_word)) }
+                    }
+                    if (discovery.mutedWords.isEmpty()) {
+                        Text(
+                            stringResource(com.vivid.app.R.string.settings_discovery_none),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    } else {
+                        discovery.mutedWords.sorted().forEach { word ->
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(word, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                                IconButton(onClick = { discoveryStore.removeMutedWord(word) }) {
+                                    Icon(Icons.Default.Close, contentDescription = "Quitar $word")
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { showMutedWordsDialog = false }) { Text(stringResource(com.vivid.app.R.string.action_cancel)) } }
+        )
     }
 
     if (showResetDiscovery) {

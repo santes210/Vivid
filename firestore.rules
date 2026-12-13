@@ -44,11 +44,14 @@ service cloud.firestore {
      * llegan en resultados públicos (feed, explorar, perfil).
      */
     function canReadPostVisibility(authorId, data) {
+      // Archivado (campo archived=true): solo el autor, ni seguidores ni público.
       return signedIn() && (
         request.auth.uid == authorId
-        || data.get('visibility', 'public') == 'public'
-        || (authorId is string
-          && exists(/databases/$(database)/documents/users/$(authorId)/followers/$(request.auth.uid)))
+        || (data.get('archived', false) == false && (
+          data.get('visibility', 'public') == 'public'
+          || (authorId is string
+            && exists(/databases/$(database)/documents/users/$(authorId)/followers/$(request.auth.uid)))
+        ))
       );
     }
 

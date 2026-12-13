@@ -66,6 +66,7 @@ fun ProfileScreen(
     onLogout: () -> Unit,
     onEditProfile: () -> Unit = {},
     onSettings: () -> Unit = {},
+    onOpenQrScan: () -> Unit = {},
     onNavigateToChat: (chatId: String, receiverId: String, name: String) -> Unit = { _, _, _ -> },
     onOpenProfile: (String) -> Unit = {},
     viewModel: ProfileViewModel = hiltViewModel()
@@ -74,6 +75,7 @@ fun ProfileScreen(
     val msgPinsUpdated = stringResource(R.string.profile_pins_updated)
     val msgPinLimit = stringResource(R.string.profile_pin_limit)
     val msgPinError = stringResource(R.string.profile_pin_error)
+    val msgPostRestored = stringResource(R.string.post_restored_info)
     val auth = FirebaseAuth.getInstance()
     val currentUserId = auth.currentUser?.uid.orEmpty()
     val isOwnProfile = userId == currentUserId
@@ -215,6 +217,8 @@ fun ProfileScreen(
                             durationMs = doc.getLong("durationMs") ?: 0L,
                             altText = doc.getString("altText").orEmpty(),
                             visibility = doc.getString("visibility") ?: "public",
+                            archived = doc.getBoolean("archived") == true,
+                            isTextPost = doc.getString("postType") == "text",
                             videoUrl = doc.getString("videoUrl").orEmpty(),
                             thumbnailUrl = doc.getString("thumbnailUrl").orEmpty(),
                             thumbnailStorageKey = doc.getString("thumbnailStorageKey").orEmpty(),
@@ -335,6 +339,8 @@ fun ProfileScreen(
                                                     imageUrl = postDoc.getString("imageUrl").orEmpty(),
                                                     imageBase64 = postDoc.getString("imageBase64").orEmpty(),
                                                     storageKey = postDoc.getString("storageKey").orEmpty(),
+                                                    archived = postDoc.getBoolean("archived") == true,
+                                                    isTextPost = postDoc.getString("postType") == "text",
                                                     thumbnailStorageKey = postDoc.getString("thumbnailStorageKey").orEmpty(),
                                                     videoUrl = postDoc.getString("videoUrl").orEmpty(),
                                                     thumbnailUrl = postDoc.getString("thumbnailUrl").orEmpty(),
@@ -406,9 +412,10 @@ fun ProfileScreen(
     }
 
     val visiblePosts = photoPosts.filter {
-        it.visibility != com.vivid.app.domain.model.PostVisibility.FRIENDS.value ||
-            isOwnProfile || profile.isFollowedByCurrentUser
+        !it.archived && (it.visibility != com.vivid.app.domain.model.PostVisibility.FRIENDS.value ||
+            isOwnProfile || profile.isFollowedByCurrentUser)
     }
+    val archivedPosts = photoPosts.filter { it.archived }
     val countedProfile = profile.copy(
         postsCount = profileContentCount(visiblePosts, postsLoaded, postsFailed, canViewContent),
         reelsCount = profileContentCount(reelPosts, reelsLoaded, reelsFailed, canViewContent)
@@ -416,6 +423,7 @@ fun ProfileScreen(
     val activeTabFailed = when (selectedTabIndex) {
         0 -> postsFailed
         1 -> reelsFailed
+        3 -> postsFailed
         else -> savedFailed
     }
     val collectionNames = savedCollections.values.filter { it.isNotBlank() }.distinct().sorted()
@@ -423,6 +431,7 @@ fun ProfileScreen(
         0 -> orderProfileContent(visiblePosts, profile.pinnedContent)
         1 -> orderProfileContent(reelPosts, profile.pinnedContent)
         2 -> savedPosts.filter { selectedCollection == null || savedCollections[it.id].orEmpty() == selectedCollection }
+        3 -> archivedPosts
         else -> visiblePosts
     }
 
@@ -430,6 +439,7 @@ fun ProfileScreen(
         0 -> !postsLoaded
         1 -> !reelsLoaded
         2 -> !savedLoaded
+        3 -> !postsLoaded
         else -> false
     }
 
@@ -460,6 +470,9 @@ fun ProfileScreen(
                     }
                 },
                 actions = {
+                    IconButton(onClick = onOpenQrScan) {
+                        Icon(Icons.Default.QrCodeScanner, contentDescription = "Escanear QR")
+                    }
                     if (isOwnProfile) {
                         // Acciones secundarias agrupadas en un menú
                         Box {
@@ -627,6 +640,13 @@ fun ProfileScreen(
                                 label = "Guardados",
                                 icon = { Icon(Icons.Default.Bookmark, contentDescription = "Guardados") }
                             )
+                            toggleableItem(
+                                weight = 1f,
+                                checked = selectedTabIndex == 3,
+                                onCheckedChange = { selectedTabIndex = 3 },
+                                label = "Archivo",
+                                icon = { Icon(Icons.Default.Archive, contentDescription = "Archivo") }
+                            )
                         }
                     }
                 }
@@ -681,6 +701,7 @@ fun ProfileScreen(
             } else if (currentDisplayList.isEmpty()) {
                 item(span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }) {
                     if (selectedTabIndex == 2) Text(stringResource(R.string.saved_collection_empty), Modifier.padding(24.dp))
+                    else if (selectedTabIndex == 3) Text(stringResource(R.string.profile_archive_empty), Modifier.padding(24.dp))
                     else EmptyPostsPlaceholder()
                 }
             } else {
@@ -690,7 +711,7 @@ fun ProfileScreen(
                         onOrganize = if (isOwnProfile && selectedTabIndex == 2) ({ organizePost = post }) else null,
                         pinned = post.contentKey() in profile.pinnedContent,
                         pinEnabled = !pinBusy,
-                        onTogglePin = if (isOwnProfile && selectedTabIndex != 2) ({
+                        onTogglePin = if (isOwnProfile && selectedTabIndex < 2) ({
                             viewModel.togglePinned(post) { error ->
                                 val message = when (error) {
                                     null -> msgPinsUpdated
@@ -709,6 +730,19 @@ fun ProfileScreen(
                                 reelPosts = reelPosts.filterNot { it.contentKey() == post.contentKey() }
                                 if (selectedPost?.contentKey() == post.contentKey()) selectedPost = null
                             })
+                    }
+                    if (isOwnProfile && selectedTabIndex == 3) {
+                        FilledTonalButton(
+                            onClick = {
+                                scope.launch {
+                                    viewModel.setPostArchived(post.id, false)
+                                    snackbarHostState.showSnackbar(msgPostRestored)
+                                }
+                            },
+                            modifier = Modifier
+                                .align(Alignment.BottomEnd)
+                                .padding(VividSpace.xxs)
+                        ) { Text(stringResource(R.string.profile_restore)) }
                     }
                     }
                 }

@@ -33,7 +33,16 @@ data class PostData(
     // Audiencia: "public" | "friends" (ver PostVisibility). Los posts legacy
     // sin el campo se tratan como públicos.
     val altText: String = "",
-    val visibility: String = "public"
+    val visibility: String = "public",
+    // Archivado por el autor: fuera del feed/explorar/perfil público, solo
+    // visible en la sección Archivo del perfil propio (reglas lo blindan).
+    val archived: Boolean = false,
+    // Post de solo texto (sin media): el renderer pinta fondo + caption grande.
+    val isTextPost: Boolean = false,
+    // Encuesta del post (opcional): pregunta + 2 opciones; votos en subcolección pollVotes.
+    val pollQuestion: String = "",
+    val pollOptionA: String = "",
+    val pollOptionB: String = ""
 )
 
 @Immutable

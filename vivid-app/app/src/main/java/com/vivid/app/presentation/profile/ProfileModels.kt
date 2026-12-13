@@ -45,7 +45,9 @@ data class ProfilePost(
     val username: String = "",
     val isSaved: Boolean = false,
     val collection: String = "posts",
-    val visibility: String = "public"
+    val visibility: String = "public",
+    val archived: Boolean = false,
+    val isTextPost: Boolean = false
 )
 
 /** Unknown/denied/failed loads are not a count of zero. Never use legacy counters. */

@@ -43,6 +43,7 @@ data class PostEntity(
      * de la migración 8→9 quedan como "public" hasta que el feed los refresque.
      */
     val visibility: String = "public",
+    @androidx.room.ColumnInfo(defaultValue = "0") val archived: Boolean = false,
     val cachedAt: Long = System.currentTimeMillis()
 )
 
@@ -70,7 +71,8 @@ fun PostEntity.toPostData() = com.vivid.app.presentation.feed.PostData(
     musicUrl = musicUrl,
     musicStorageKey = musicStorageKey,
     hashtags = Hashtags.splitFromCache(hashtags),
-    visibility = visibility
+    visibility = visibility,
+    archived = archived
 )
 
 /** Modelo de UI → entity de cache (posts traídos por Explorar). */
@@ -98,5 +100,6 @@ fun com.vivid.app.presentation.feed.PostData.toCachedEntity(cachedAt: Long = Sys
     musicStorageKey = musicStorageKey,
     hashtags = Hashtags.joinForCache(hashtags),
     visibility = visibility,
+    archived = archived,
     cachedAt = cachedAt
 )

@@ -117,6 +117,7 @@ sealed class Screen(
     object SettingsHelp : Screen("settings/help", "Ayuda")
     object SettingsAbout : Screen("settings/about", "Acerca")
     object MusicPlayer : Screen("music_player", "Reproductor")
+    object QrScan : Screen("qr_scan", "Escanear QR")
     object CameraVideo : Screen("camera_video", "Grabar")
     object VideoTrimmer : Screen("video_trimmer", "Trim")
     object PermissionsOnboarding : Screen("permissions_onboarding", "Permisos")
@@ -507,6 +508,7 @@ fun VividNavigation(
                     },
                     onEditProfile = { navController.navigate("edit_profile") },
                     onSettings = { navController.navigate(Screen.Settings.route) },
+                    onOpenQrScan = { navController.navigate(Screen.QrScan.route) },
                     onNavigateToChat = { chatId, receiverId, receiverName ->
                         navController.navigate(
                             "chat/${Uri.encode(chatId)}/${Uri.encode(receiverId)}/${Uri.encode(receiverName)}"
@@ -525,6 +527,7 @@ fun VividNavigation(
                     onLogout = { navController.popBackStack() },
                     onEditProfile = {},
                     onSettings = {},
+                    onOpenQrScan = { navController.navigate(Screen.QrScan.route) },
                     onNavigateToChat = { chatId, receiverId, receiverName ->
                         navController.navigate(
                             "chat/${Uri.encode(chatId)}/${Uri.encode(receiverId)}/${Uri.encode(receiverName)}"
@@ -582,6 +585,9 @@ fun VividNavigation(
                 com.vivid.app.presentation.music.MusicPlayerScreen(
                     onBack = { navController.popBackStack() }
                 )
+            }
+            composable(Screen.QrScan.route) {
+                com.vivid.app.presentation.profile.QrScanScreen(navController = navController)
             }
             composable(Screen.SettingsNotifications.route) {
                 com.vivid.app.presentation.settings.NotificacionesSettingsScreen(

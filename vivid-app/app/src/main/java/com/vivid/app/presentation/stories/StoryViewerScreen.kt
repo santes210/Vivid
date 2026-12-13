@@ -17,6 +17,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Favorite
@@ -104,6 +105,8 @@ fun StoryViewerRoute(
     val msgStoryLikeFailed = stringResource(R.string.story_like_failed)
     val msgStoryReplySent = stringResource(R.string.story_reply_sent)
     val msgStoryReplyFailed = stringResource(R.string.story_reply_failed)
+    val msgSavedToGallery = stringResource(R.string.saved_to_gallery)
+    val msgSaveToGalleryFailed = stringResource(R.string.save_to_gallery_failed)
     val currentUserId = FirebaseAuth.getInstance().currentUser?.uid.orEmpty()
     val scope = rememberCoroutineScope()
 
@@ -358,7 +361,41 @@ fun StoryViewerRoute(
                     viewersCount = viewersCount,
                     isOwner = isOwner,
                     onClose = onClose,
-                    onViewersClick = { showViewersSheet = true }
+                    onViewersClick = { showViewersSheet = true },
+                    onSaveClick = {
+                        val storyToSave = currentStory
+                        scope.launch {
+                            val saveResult = when {
+                                storyToSave.type == "video" && storyToSave.videoUrl.isNotBlank() ->
+                                    com.vivid.app.util.MediaSaver.saveToGallery(
+                                        context, storyToSave.videoUrl,
+                                        "vivid_story_${storyToSave.id}", isVideo = true
+                                    )
+                                storyToSave.mediaUrl.isNotBlank() ->
+                                    com.vivid.app.util.MediaSaver.saveToGallery(
+                                        context, storyToSave.mediaUrl,
+                                        "vivid_story_${storyToSave.id}", isVideo = false
+                                    )
+                                storyToSave.mediaBase64.isNotBlank() -> {
+                                    val bytes = runCatching {
+                                        Base64.decode(storyToSave.mediaBase64, Base64.NO_WRAP)
+                                    }.getOrNull()
+                                    if (bytes != null) {
+                                        com.vivid.app.util.MediaSaver.saveBytesToGallery(
+                                            context, bytes,
+                                            "vivid_story_${storyToSave.id}", isVideo = false
+                                        )
+                                    } else {
+                                        Result.failure(IllegalStateException("Sin datos de imagen"))
+                                    }
+                                }
+                                else -> Result.failure(IllegalStateException("Sin media"))
+                            }
+                            snackbarHostState.showSnackbar(
+                                if (saveResult.isSuccess) msgSavedToGallery else msgSaveToGalleryFailed
+                            )
+                        }
+                    }
                 )
 
                 // Bottom interaction bar — Material You 3
@@ -572,7 +609,8 @@ private fun StoryViewerOverlay(
     viewersCount: Int,
     isOwner: Boolean,
     onClose: () -> Unit,
-    onViewersClick: () -> Unit
+    onViewersClick: () -> Unit,
+    onSaveClick: (() -> Unit)? = null
 ) {
     // safeDrawing: pantalla inmersiva (el Scaffold no aplica insets), así
     // la cabecera de la story evita el notch/cutout incluso en borderless.
@@ -603,6 +641,11 @@ private fun StoryViewerOverlay(
                     Icon(Icons.Filled.Visibility, contentDescription = "Vistas", modifier = Modifier.size(18.dp))
                 }
                 Spacer(Modifier.width(6.dp))
+            }
+            if (onSaveClick != null) {
+                IconButton(onClick = onSaveClick) {
+                    Icon(Icons.Default.Download, contentDescription = stringResource(R.string.story_save), tint = Color.White)
+                }
             }
             IconButton(onClick = onClose) { Icon(Icons.Default.Close, contentDescription = "Cerrar", tint = Color.White) }
         }

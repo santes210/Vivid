@@ -389,6 +389,7 @@ dependencies {
     implementation(libs.androidx.camera.view)
     implementation(libs.androidx.camera.extensions)
     implementation(libs.androidx.camera.video)
+    implementation(libs.mlkit.barcode.scanning)
 
     // Permisos con ActivityResultContracts oficial (sin accompanist).
 

@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -375,6 +376,7 @@ internal fun PostCard(
     onOpenDetails: (PostData) -> Unit,
     onEditPost: (PostData) -> Unit,
     onDeletePost: (PostData) -> Unit,
+    onArchivePost: (PostData) -> Unit = {},
     onToggleFollow: (String) -> Unit,
     onToggleSave: (PostData) -> Unit,
     onToggleLike: (PostData) -> Unit,
@@ -441,6 +443,7 @@ internal fun PostCard(
                         }
                     }
                     if (post.userId == currentUserId) {
+                        DropdownMenuItem(text = { Text(stringResource(R.string.action_archive)) }, onClick = { showMenu = false; onArchivePost(post) }, leadingIcon = { Icon(Icons.Default.Archive, null) })
                         DropdownMenuItem(text = { Text(stringResource(R.string.feed_edit)) }, onClick = { showMenu = false; onEditPost(post) }, leadingIcon = { Icon(Icons.Default.Edit, null) })
                         DropdownMenuItem(
                             text = { Text(stringResource(R.string.feed_delete), color = MaterialTheme.colorScheme.error) },
@@ -448,6 +451,21 @@ internal fun PostCard(
                             leadingIcon = { Icon(Icons.Default.Delete, null, tint = MaterialTheme.colorScheme.error) }
                         )
                     }
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.action_listen_post)) },
+                        onClick = {
+                            showMenu = false
+                            if (com.vivid.app.util.TextSpeaker.isSpeaking()) {
+                                com.vivid.app.util.TextSpeaker.stop()
+                            } else {
+                                com.vivid.app.util.TextSpeaker.speak(
+                                    context,
+                                    "${post.username}. ${post.caption}"
+                                )
+                            }
+                        },
+                        leadingIcon = { Icon(Icons.AutoMirrored.Filled.VolumeUp, null) }
+                    )
                     DropdownMenuItem(
                         text = { Text(stringResource(R.string.action_save_to_device)) },
                         onClick = {

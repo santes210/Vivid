@@ -116,6 +116,7 @@ private fun FeedContent(
     val msgReportEmailOpened = stringResource(R.string.report_email_opened)
     val msgReportNoEmailApp = stringResource(R.string.report_no_email_app)
     val msgUndo = stringResource(R.string.action_undo)
+    val msgPostArchived = stringResource(R.string.post_archived_info)
     val msgDiscoveryHidden = stringResource(R.string.discovery_hidden_info)
     val msgDiscoveryMutedTemplate = stringResource(R.string.discovery_muted_info, "%1\$s")
     val feedErrorPrefixTemplate = stringResource(R.string.feed_error_prefix, "%1\$s")
@@ -185,7 +186,7 @@ private fun FeedContent(
     val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
 
     val displayPosts = remember(posts, savedPostIds, likedPostIds, discovery, followingUserIds, followingOnly, blockedUserIds) {
-        posts.filter { discovery.allows(it) && it.userId !in blockedUserIds && (!followingOnly || it.userId in followingUserIds) }.map { post ->
+        posts.filter { !it.archived && discovery.allows(it) && it.userId !in blockedUserIds && (!followingOnly || it.userId in followingUserIds) }.map { post ->
             val saved = post.id in savedPostIds
             post.copy(isSaved = saved, isLiked = likedPostIds?.contains(post.id) ?: post.isLiked)
         }
@@ -424,7 +425,12 @@ private fun FeedContent(
                             musicUrl = resignedMusicUrls[doc.id] ?: data["musicUrl"] as? String ?: "",
                             musicStorageKey = data["musicStorageKey"] as? String ?: "",
                             hashtags = (data["hashtags"] as? List<*>)?.mapNotNull { it as? String }?.map { it.lowercase() }.orEmpty(),
-                            visibility = visibility
+                            visibility = visibility,
+                            archived = data["archived"] as? Boolean ?: false,
+                            isTextPost = data["postType"] == "text",
+                            pollQuestion = data["pollQuestion"] as? String ?: "",
+                            pollOptionA = data["pollOptionA"] as? String ?: "",
+                            pollOptionB = data["pollOptionB"] as? String ?: ""
                         )
                     } catch (_: Exception) { null }
                 }
@@ -723,6 +729,19 @@ private fun FeedContent(
                                         onOpenDetails = onOpenDetails,
                                         onEditPost = onEditPost,
                                         onDeletePost = onDeletePost,
+                                        onArchivePost = { post ->
+                                            scope.launch {
+                                                feedViewModel.setPostArchived(post.id, true)
+                                                val result = snackbarHostState.showSnackbar(
+                                                    message = msgPostArchived,
+                                                    actionLabel = msgUndo,
+                                                    duration = SnackbarDuration.Short
+                                                )
+                                                if (result == SnackbarResult.ActionPerformed) {
+                                                    feedViewModel.setPostArchived(post.id, false)
+                                                }
+                                            }
+                                        },
                                         onToggleFollow = onToggleFollow,
                                         onToggleSave = onToggleSave,
                                         onToggleLike = onToggleLike,
@@ -962,6 +981,11 @@ internal suspend fun mapPostDoc(
         isLiked = isLiked,
         hashtags = (data["hashtags"] as? List<*>)?.mapNotNull { it as? String }?.map { it.lowercase() }.orEmpty(),
         visibility = paginationVisibility,
+        archived = data["archived"] as? Boolean ?: false,
+        isTextPost = data["postType"] == "text",
+        pollQuestion = data["pollQuestion"] as? String ?: "",
+        pollOptionA = data["pollOptionA"] as? String ?: "",
+        pollOptionB = data["pollOptionB"] as? String ?: "",
         musicTitle = data["musicTitle"] as? String ?: "",
         musicArtist = data["musicArtist"] as? String ?: "",
         musicAssetFile = data["musicAssetFile"] as? String ?: "",

@@ -15,19 +15,18 @@ import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.FileNotFoundException
+import java.io.OutputStream
 import java.util.concurrent.TimeUnit
 
 /**
- * Guarda una foto/vídeo remoto en la galería del dispositivo (MediaStore).
+ * Guarda archivos en el dispositivo vía MediaStore.
  *
- * - API 29+: sin permisos (cada app escribe sus propios medios con
- *   `RELATIVE_PATH` + `IS_PENDING`, la fila es invisible hasta terminar).
- * - API 26–28: requiere `WRITE_EXTERNAL_STORAGE` concedido; si no, falla
- *   con [SecurityException] para que la UI avise en vez de fallar oscuro.
+ * - API 29+: sin permisos (`RELATIVE_PATH` + `IS_PENDING`: la fila es
+ *   invisible hasta terminar la copia).
+ * - API 26–28: requiere `WRITE_EXTERNAL_STORAGE` concedido.
  *
- * La descarga es streaming directo a la fila de MediaStore (no carga el
- * archivo entero en memoria): vale para vídeos. Si algo falla a mitad se
- * borra la fila a medias para no dejar basura en la galería.
+ * Todo es streaming (sin cargar el archivo entero en memoria) y si algo
+ * falla a mitad se borra la fila parcial.
  */
 object MediaSaver {
 
@@ -38,15 +37,68 @@ object MediaSaver {
             .build()
     }
 
+    /** Descarga [url] (firmada B2 o pública) y la guarda en la galería. */
     suspend fun saveToGallery(
         context: Context,
         url: String,
         displayName: String,
         isVideo: Boolean
+    ): Result<String> {
+        if (url.isBlank()) return Result.failure(IllegalArgumentException("La URL está vacía"))
+        val mime = guessMimeType(url, isVideo)
+        return writeToGallery(context, ensureExtension(displayName, mime), mime, isVideo) { out ->
+            val request = Request.Builder().url(url).build()
+            client.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) {
+                    throw IllegalStateException("Descarga falló (${response.code})")
+                }
+                val body = response.body ?: throw IllegalStateException("Respuesta vacía")
+                body.byteStream().use { input -> input.copyTo(out) }
+            }
+        }
+    }
+
+    /** Guarda bytes ya en memoria (p. ej. una story base64 o un JSON exportado a Descargas). */
+    suspend fun saveBytesToGallery(
+        context: Context,
+        bytes: ByteArray,
+        displayName: String,
+        isVideo: Boolean
+    ): Result<String> {
+        val mime = guessMimeType(displayName, isVideo)
+        return writeToGallery(context, ensureExtension(displayName, mime), mime, isVideo) { out ->
+            out.write(bytes)
+        }
+    }
+
+    /** Guarda bytes en Descargas/Vivid (exportaciones); en API <29 cae a la galería. */
+    suspend fun saveBytesToDownloads(
+        context: Context,
+        bytes: ByteArray,
+        displayName: String,
+        mimeType: String
+    ): Result<String> {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+            return saveBytesToGallery(context, bytes, displayName, isVideo = false)
+        }
+        return writeToGallery(
+            context = context,
+            displayName = displayName,
+            mimeType = mimeType,
+            isVideo = false,
+            downloads = true
+        ) { out -> out.write(bytes) }
+    }
+
+    private suspend fun writeToGallery(
+        context: Context,
+        displayName: String,
+        mimeType: String,
+        isVideo: Boolean,
+        downloads: Boolean = false,
+        write: (OutputStream) -> Unit
     ): Result<String> = withContext(Dispatchers.IO) {
         try {
-            require(url.isNotBlank()) { "La URL está vacía" }
-
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q &&
                 ContextCompat.checkSelfPermission(context, android.Manifest.permission.WRITE_EXTERNAL_STORAGE) !=
                 PackageManager.PERMISSION_GRANTED
@@ -54,22 +106,22 @@ object MediaSaver {
                 throw SecurityException("Falta el permiso de almacenamiento")
             }
 
-            val mime = guessMimeType(url, isVideo)
-            val finalName = ensureExtension(displayName, mime)
-            val collection = if (isVideo) {
-                MediaStore.Video.Media.EXTERNAL_CONTENT_URI
-            } else {
-                MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+            val collection = when {
+                downloads && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q ->
+                    MediaStore.Downloads.EXTERNAL_CONTENT_URI
+                isVideo -> MediaStore.Video.Media.EXTERNAL_CONTENT_URI
+                else -> MediaStore.Images.Media.EXTERNAL_CONTENT_URI
             }
-            val relativePath = if (isVideo) {
-                "${Environment.DIRECTORY_MOVIES}/Vivid"
-            } else {
-                "${Environment.DIRECTORY_PICTURES}/Vivid"
+            val relativePath = when {
+                downloads && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q ->
+                    "${Environment.DIRECTORY_DOWNLOADS}/Vivid"
+                isVideo -> "${Environment.DIRECTORY_MOVIES}/Vivid"
+                else -> "${Environment.DIRECTORY_PICTURES}/Vivid"
             }
 
             val values = ContentValues().apply {
-                put(MediaStore.MediaColumns.DISPLAY_NAME, finalName)
-                put(MediaStore.MediaColumns.MIME_TYPE, mime)
+                put(MediaStore.MediaColumns.DISPLAY_NAME, displayName)
+                put(MediaStore.MediaColumns.MIME_TYPE, mimeType)
                 put(MediaStore.MediaColumns.RELATIVE_PATH, relativePath)
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                     put(MediaStore.MediaColumns.IS_PENDING, 1)
@@ -81,20 +133,11 @@ object MediaSaver {
                 ?: throw IllegalStateException("MediaStore no devolvió URI")
 
             try {
-                val request = Request.Builder().url(url).build()
-                client.newCall(request).execute().use { response ->
-                    if (!response.isSuccessful) {
-                        throw IllegalStateException("Descarga falló (${response.code})")
-                    }
-                    val body = response.body ?: throw IllegalStateException("Respuesta vacía")
-                    val out = resolver.openOutputStream(uri)
-                        ?: throw FileNotFoundException("Sin salida para $uri")
-                    body.byteStream().use { input ->
-                        out.use { output ->
-                            input.copyTo(output)
-                            currentCoroutineContext().ensureActive()
-                        }
-                    }
+                val out = resolver.openOutputStream(uri)
+                    ?: throw FileNotFoundException("Sin salida para $uri")
+                out.use { output ->
+                    write(output)
+                    currentCoroutineContext().ensureActive()
                 }
 
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -127,6 +170,7 @@ object MediaSaver {
             "mov" -> "video/quicktime"
             "webm" -> "video/webm"
             "m4v" -> "video/mp4"
+            "json" -> "application/json"
             else -> if (isVideo) "video/mp4" else "image/jpeg"
         }
     }
@@ -140,6 +184,7 @@ object MediaSaver {
             "image/gif" -> "gif"
             "video/quicktime" -> "mov"
             "video/webm" -> "webm"
+            "application/json" -> "json"
             else -> if (mimeType.startsWith("video")) "mp4" else "jpg"
         }
         return "$displayName.$ext"
