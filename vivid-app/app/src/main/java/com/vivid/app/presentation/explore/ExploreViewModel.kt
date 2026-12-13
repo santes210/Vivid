@@ -66,6 +66,14 @@ class ExploreViewModel @Inject constructor(
     private val _suggestions = MutableStateFlow<List<WhoToFollowUser>>(emptyList())
     val suggestions: StateFlow<List<WhoToFollowUser>> = _suggestions.asStateFlow()
 
+    // Descartadas en esta sesión: no reaparecen al recargar sugerencias.
+    private val dismissedSuggestions = mutableSetOf<String>()
+
+    fun dismissSuggestion(uid: String) {
+        dismissedSuggestions += uid
+        _suggestions.value = _suggestions.value.filterNot { it.uid == uid }
+    }
+
     /** Top cuentas por seguidores excluyendo a mí mismo, ya seguidos y (los filtra la UI) bloqueados. */
     fun loadSuggestions() {
         val uid = FirebaseAuth.getInstance().currentUser?.uid.orEmpty()
@@ -79,7 +87,7 @@ class ExploreViewModel @Inject constructor(
                     .orderBy("followersCount", Query.Direction.DESCENDING)
                     .limit(24)
                     .get().await().documents
-                docs.filter { it.id != uid && it.id !in following }
+                docs.filter { it.id != uid && it.id !in following && it.id !in dismissedSuggestions }
                     .take(8)
                     .map { doc ->
                         WhoToFollowUser(

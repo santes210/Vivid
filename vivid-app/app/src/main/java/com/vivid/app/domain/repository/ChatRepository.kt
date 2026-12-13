@@ -171,6 +171,26 @@ class ChatRepository @Inject constructor(
     suspend fun getLastCachedTimestamp(chatId: String): Long? =
         messageDao.getMaxTimestamp(chatId)
 
+    /**
+     * Limpieza REAL de mensajes temporales caducados: borra de Firestore los
+     * propios (las reglas solo permiten borrarlos al emisor) y siempre los
+     * de la caché local. Los ajenos caducados solo se ocultan en cliente.
+     */
+    suspend fun cleanupExpiredMessages(chatId: String) {
+        if (currentUserId.isBlank() || chatId.isBlank()) return
+        val now = System.currentTimeMillis()
+        val expired = runCatching { messageDao.getExpiredMessages(chatId, now) }
+            .getOrDefault(emptyList())
+        expired.filter { it.senderId == currentUserId }.forEach { entity ->
+            runCatching {
+                firestore.collection("chats").document(chatId)
+                    .collection("messages").document(entity.id)
+                    .delete().await()
+            }
+        }
+        runCatching { messageDao.deleteExpiredMessages(chatId, now) }
+    }
+
     private fun documentToMessage(
         doc: DocumentSnapshot
     ): Message = Message(

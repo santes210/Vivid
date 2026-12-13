@@ -81,7 +81,7 @@ import com.vivid.app.ui.components.VividAlertDialog
 import com.vivid.app.ui.components.VividDialogTone
 
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class, androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 fun ChatScreen(
     chatId: String,
@@ -116,6 +116,16 @@ fun ChatScreen(
     var pollOptionAInput by remember { mutableStateOf("") }
     var pollOptionBInput by remember { mutableStateOf("") }
     var showStickerSheet by remember { mutableStateOf(false) }
+    var stickerCategory by remember { mutableStateOf("Recientes") }
+    var recentStickers by remember { mutableStateOf(loadRecentStickers(context)) }
+    var groupParticipantCount by remember(chatId) { mutableIntStateOf(0) }
+    val sendStickerAndRemember = { emoji: String ->
+        viewModel.sendStickerMessage(chatId, receiverId, emoji)
+        val updated = (listOf(emoji) + recentStickers.filter { it != emoji }).take(18)
+        recentStickers = updated
+        saveRecentStickers(context, updated)
+        showStickerSheet = false
+    }
     var messageTtlSec by remember(chatId) { mutableLongStateOf(0L) }
     var pinnedMessageId by remember(chatId) { mutableStateOf<String?>(null) }
     DisposableEffect(chatId) {
@@ -125,6 +135,7 @@ fun ChatScreen(
                 if (error == null && snap != null) {
                     pinnedMessageId = snap.getString("pinnedMessageId")
                     messageTtlSec = snap.getLong("messageTtlSec") ?: 0L
+                    groupParticipantCount = (snap.get("participants") as? List<*>)?.size ?: 0
                 }
             }
         onDispose { registration.remove() }
@@ -241,7 +252,9 @@ fun ChatScreen(
                                 )
                             } else {
                                 Text(
-                                    if (canMessage) stringResource(R.string.chat_online) else stringResource(R.string.account_private),
+                                    if (chatId.startsWith("group_") && groupParticipantCount > 1) {
+                                        "$groupParticipantCount participantes"
+                                    } else if (canMessage) stringResource(R.string.chat_online) else stringResource(R.string.account_private),
                                     style = MaterialTheme.typography.labelSmall,
                                     color = if (canMessage) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -1001,29 +1014,64 @@ fun ChatScreen(
                     style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
                     modifier = Modifier.padding(bottom = VividSpace.s)
                 )
-                val stickers = listOf(
-                    "😂", "🥰", "😍", "🤣", "😊", "🙏", "💕", "🔥", "👍", "👏", "🎉", "💯",
-                    "😎", "🤔", "😴", "🥺", "😭", "😡", "👀", "💪", "🫶", "❤️", "✨", "🌟",
-                    "🍿", "☕", "⚽", "🎮", "🎵", "📸", "🚀", "💸", "🎂", "🏆", "💡", "✅"
+                val stickerCategories = linkedMapOf(
+                    "Recientes" to recentStickers.ifEmpty {
+                        listOf("😂", "🥰", "🔥", "❤️", "👍", "🎉")
+                    },
+                    "Caras" to listOf(
+                        "😂", "🥰", "😍", "🤣", "😊", "😎", "🤔", "😴", "🥺",
+                        "😭", "😡", "👀", "😘", "🤩", "😇", "🫠", "🥳", "😅"
+                    ),
+                    "Gestos" to listOf(
+                        "👍", "👏", "🙏", "💪", "🫶", "✌️", "🤙", "👌", "🖐️",
+                        "👋", "🤝", "💕", "❤️", "🔥", "💯", "✅", "👎", "🙌"
+                    ),
+                    "Objetos" to listOf(
+                        "🍿", "☕", "⚽", "🎮", "🎵", "📸", "🚀", "💸", "🎂",
+                        "🏆", "💡", "🎁", "📱", "🎧", "🚗", "✈️", "🏠", "🌹"
+                    ),
+                    "Fiesta" to listOf(
+                        "🎉", "🎊", "🥳", "🎈", "🎆", "✨", "🌟", "💖", "💕",
+                        "❤️", "🔥", "💯", "🎂", "🍾", "🎁", "🎀", "⭐", "💥"
+                    )
                 )
-                LazyVerticalGrid(
-                    columns = GridCells.Fixed(6),
-                    modifier = Modifier.fillMaxWidth().height(300.dp),
+                // Categorías como chips M3 Expressive de selección única.
+                androidx.compose.foundation.layout.FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(VividSpace.xxs),
-                    verticalArrangement = Arrangement.spacedBy(VividSpace.xxs)
+                    modifier = Modifier.padding(bottom = VividSpace.s)
                 ) {
-                    items(stickers) { emoji ->
-                        Box(
-                            modifier = Modifier
-                                .clip(VividExpressiveShapes.SmallCard)
-                                .clickable {
-                                    viewModel.sendStickerMessage(chatId, receiverId, emoji)
-                                    showStickerSheet = false
-                                }
-                                .padding(VividSpace.xxs),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(emoji, fontSize = 32.sp)
+                    stickerCategories.keys.forEach { category ->
+                        FilterChip(
+                            selected = stickerCategory == category,
+                            onClick = { stickerCategory = category },
+                            label = { Text(category) }
+                        )
+                    }
+                }
+                val stickers = stickerCategories[stickerCategory].orEmpty()
+                if (stickers.isEmpty()) {
+                    Text(
+                        "Aún no has enviado stickers. Elige uno de otra categoría.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                } else {
+                    LazyVerticalGrid(
+                        columns = GridCells.Fixed(6),
+                        modifier = Modifier.fillMaxWidth().height(300.dp),
+                        horizontalArrangement = Arrangement.spacedBy(VividSpace.xxs),
+                        verticalArrangement = Arrangement.spacedBy(VividSpace.xxs)
+                    ) {
+                        items(stickers, key = { it }) { emoji ->
+                            Box(
+                                modifier = Modifier
+                                    .clip(VividExpressiveShapes.SmallCard)
+                                    .clickable { sendStickerAndRemember(emoji) }
+                                    .padding(VividSpace.xxs),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(emoji, fontSize = 32.sp)
+                            }
                         }
                     }
                 }
@@ -1057,3 +1105,15 @@ fun ChatScreen(
     }
 }
 
+
+
+private fun loadRecentStickers(context: android.content.Context): List<String> {
+    val raw = context.getSharedPreferences("chat_stickers", android.content.Context.MODE_PRIVATE)
+        .getString("recent", "").orEmpty()
+    return raw.split(",").map { it.trim() }.filter { it.isNotBlank() }.take(18)
+}
+
+private fun saveRecentStickers(context: android.content.Context, stickers: List<String>) {
+    context.getSharedPreferences("chat_stickers", android.content.Context.MODE_PRIVATE)
+        .edit().putString("recent", stickers.joinToString(",")).apply()
+}

@@ -89,6 +89,9 @@ fun CreatePostScreen(
     val publishScope = rememberCoroutineScope()
     // Programación de publicaciones (WorkManager + borrador persistido).
     var showScheduleDialog by remember { mutableStateOf(false) }
+    var showDatePicker by remember { mutableStateOf(false) }
+    var showTimePicker by remember { mutableStateOf(false) }
+    var customDateMillis by remember { mutableLongStateOf(0L) }
     var schedulePreset by remember { mutableIntStateOf(1) }
     var scheduledItems by remember { mutableStateOf<List<com.vivid.app.util.ScheduledPostDraft>>(emptyList()) }
     var scheduledRefreshKey by remember { mutableIntStateOf(0) }
@@ -961,6 +964,44 @@ fun CreatePostScreen(
         }
     }
 
+    // Programa con la marca elegida (preset o fecha/hora personalizadas).
+    val scheduleAt: (Long) -> Unit = { publishAt ->
+        showScheduleDialog = false
+        val pollQ = if (pollEnabled) pollQuestion.trim() else ""
+        val pollA = if (pollEnabled) pollOptionA.trim() else ""
+        val pollB = if (pollEnabled) pollOptionB.trim() else ""
+        if (textOnly && caption.isNotBlank()) {
+            isUploading = true
+            errorMessage = null
+            uploadProgress = "Programando…"
+            viewModel.scheduleTextPost(
+                context = context,
+                text = caption,
+                publishAt = publishAt,
+                visibility = audience,
+                textStyleId = com.vivid.app.presentation.feed.TextPostStyles.styles[textStyleIndex].id,
+                pollQuestion = pollQ,
+                pollOptionA = pollA,
+                pollOptionB = pollB
+            )
+        } else if (selectedImageUri != null) {
+            isUploading = true
+            errorMessage = null
+            uploadProgress = "Programando…"
+            viewModel.schedulePhotoPost(
+                context = context,
+                imageUri = selectedImageUri!!,
+                caption = caption,
+                publishAt = publishAt,
+                visibility = audience,
+                altText = altText,
+                pollQuestion = pollQ,
+                pollOptionA = pollA,
+                pollOptionB = pollB
+            )
+        }
+    }
+
     if (showScheduleDialog) {
         AlertDialog(
             onDismissRequest = { showScheduleDialog = false },
@@ -977,7 +1018,8 @@ fun CreatePostScreen(
                     listOf(
                         0 to "En 1 hora",
                         1 to "Mañana a las 9:00",
-                        2 to "En 3 días a las 9:00"
+                        2 to "En 3 días a las 9:00",
+                        3 to "Elegir fecha y hora…"
                     ).forEach { (index, label) ->
                         Row(
                             modifier = Modifier
@@ -1002,45 +1044,70 @@ fun CreatePostScreen(
             },
             confirmButton = {
                 Button(onClick = {
-                    showScheduleDialog = false
-                    val pollQ = if (pollEnabled) pollQuestion.trim() else ""
-                    val pollA = if (pollEnabled) pollOptionA.trim() else ""
-                    val pollB = if (pollEnabled) pollOptionB.trim() else ""
-                    val publishAt = scheduledPresetMillis(schedulePreset)
-                    if (textOnly && caption.isNotBlank()) {
-                        isUploading = true
-                        errorMessage = null
-                        uploadProgress = "Programando…"
-                        viewModel.scheduleTextPost(
-                            context = context,
-                            text = caption,
-                            publishAt = publishAt,
-                            visibility = audience,
-                            textStyleId = com.vivid.app.presentation.feed.TextPostStyles.styles[textStyleIndex].id,
-                            pollQuestion = pollQ,
-                            pollOptionA = pollA,
-                            pollOptionB = pollB
-                        )
-                    } else if (selectedImageUri != null) {
-                        isUploading = true
-                        errorMessage = null
-                        uploadProgress = "Programando…"
-                        viewModel.schedulePhotoPost(
-                            context = context,
-                            imageUri = selectedImageUri!!,
-                            caption = caption,
-                            publishAt = publishAt,
-                            visibility = audience,
-                            altText = altText,
-                            pollQuestion = pollQ,
-                            pollOptionA = pollA,
-                            pollOptionB = pollB
-                        )
+                    if (schedulePreset == 3) {
+                        showScheduleDialog = false
+                        showDatePicker = true
+                    } else {
+                        scheduleAt(scheduledPresetMillis(schedulePreset))
                     }
                 }) { Text("Programar") }
             },
             dismissButton = {
                 TextButton(onClick = { showScheduleDialog = false }) {
+                    Text(stringResource(R.string.action_cancel))
+                }
+            }
+        )
+    }
+
+    if (showDatePicker) {
+        val datePickerState = rememberDatePickerState()
+        DatePickerDialog(
+            onDismissRequest = { showDatePicker = false },
+            confirmButton = {
+                TextButton(onClick = {
+                    customDateMillis = datePickerState.selectedDateMillis ?: 0L
+                    showDatePicker = false
+                    if (customDateMillis > 0L) showTimePicker = true
+                }) { Text("Confirmar") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDatePicker = false }) {
+                    Text(stringResource(R.string.action_cancel))
+                }
+            }
+        ) {
+            DatePicker(state = datePickerState)
+        }
+    }
+
+    if (showTimePicker) {
+        val timePickerState = rememberTimePickerState(
+            initialHour = 10,
+            initialMinute = 0,
+            is24Hour = true
+        )
+        AlertDialog(
+            onDismissRequest = { showTimePicker = false },
+            title = { Text("Hora de publicación") },
+            text = { TimePicker(state = timePickerState) },
+            confirmButton = {
+                Button(onClick = {
+                    val millis = combineScheduledDateTime(
+                        customDateMillis,
+                        timePickerState.hour,
+                        timePickerState.minute
+                    )
+                    showTimePicker = false
+                    if (millis > System.currentTimeMillis()) {
+                        scheduleAt(millis)
+                    } else {
+                        errorMessage = "Elige una fecha y hora futuras"
+                    }
+                }) { Text("Programar") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showTimePicker = false }) {
                     Text(stringResource(R.string.action_cancel))
                 }
             }
@@ -1111,6 +1178,22 @@ fun CreatePostScreen(
 }
 
 /** Marca temporal de publicación para cada preset del diálogo de programación. */
+/** Combina la fecha del DatePicker (medianoche UTC) con la hora elegida, en hora local. */
+private fun combineScheduledDateTime(dateUtcMillis: Long, hour: Int, minute: Int): Long {
+    val utc = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("UTC")).apply {
+        timeInMillis = dateUtcMillis
+    }
+    return java.util.Calendar.getInstance().apply {
+        set(java.util.Calendar.YEAR, utc.get(java.util.Calendar.YEAR))
+        set(java.util.Calendar.MONTH, utc.get(java.util.Calendar.MONTH))
+        set(java.util.Calendar.DAY_OF_MONTH, utc.get(java.util.Calendar.DAY_OF_MONTH))
+        set(java.util.Calendar.HOUR_OF_DAY, hour)
+        set(java.util.Calendar.MINUTE, minute)
+        set(java.util.Calendar.SECOND, 0)
+        set(java.util.Calendar.MILLISECOND, 0)
+    }.timeInMillis
+}
+
 private fun scheduledPresetMillis(preset: Int): Long {
     val cal = java.util.Calendar.getInstance()
     return when (preset) {

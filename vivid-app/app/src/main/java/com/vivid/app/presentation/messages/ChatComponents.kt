@@ -17,6 +17,7 @@ import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.DoneAll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -307,13 +308,6 @@ internal fun PollMessageContent(message: Message, chatId: String, isMine: Boolea
         }
     }
 
-    fun optionLabel(label: String, votes: Int): String {
-        val total = votesA + votesB
-        if (total == 0) return label
-        val pct = (votes * 100 + total / 2) / total
-        return "$label · $pct%"
-    }
-
     Column(modifier = Modifier.widthIn(min = 200.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.Filled.Poll, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -350,12 +344,49 @@ internal fun PollMessageContent(message: Message, chatId: String, isMine: Boolea
                         }
                     }
             ) {
-                Text(
-                    optionLabel(label, if (choice == 0) votesA else votesB),
-                    modifier = Modifier.padding(horizontal = VividSpace.s, vertical = VividSpace.xxs),
-                    style = MaterialTheme.typography.bodyMedium
-                )
+                Column(modifier = Modifier.padding(horizontal = VividSpace.s, vertical = VividSpace.xxs)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            label,
+                            style = MaterialTheme.typography.bodyMedium.copy(
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal
+                            ),
+                            modifier = Modifier.weight(1f)
+                        )
+                        if (selected) {
+                            Icon(Icons.Filled.Check, contentDescription = "Tu voto", modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(VividSpace.xxs))
+                        }
+                        val total = votesA + votesB
+                        if (total > 0) {
+                            val votes = if (choice == 0) votesA else votesB
+                            Text(
+                                "${(votes * 100 + total / 2) / total}%",
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold)
+                            )
+                        }
+                    }
+                    val totalVotes = votesA + votesB
+                    if (totalVotes > 0) {
+                        Spacer(Modifier.height(VividSpace.xxs))
+                        val fraction = (if (choice == 0) votesA else votesB).toFloat() / totalVotes
+                        LinearWavyProgressIndicator(
+                            progress = { fraction },
+                            modifier = Modifier.fillMaxWidth().height(6.dp).clip(VividShapes.extraSmall),
+                            color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.primary,
+                            trackColor = MaterialTheme.colorScheme.surfaceContainer
+                        )
+                    }
+                }
             }
+        }
+        val totalAll = votesA + votesB
+        if (totalAll > 0) {
+            Text(
+                "$totalAll voto(s)",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
         }
         Spacer(Modifier.height(3.dp))
         MessageMetaRow(message = message, isMine = isMine)
@@ -367,7 +398,9 @@ internal fun VoiceMessageContent(message: Message, isMine: Boolean, onResignVoic
     var isPlaying by remember(message.id) { mutableStateOf(false) }
     var progress by remember(message.id) { mutableFloatStateOf(0f) }
     var showError by remember { mutableStateOf(false) }
-    var transcript by remember(message.id) { mutableStateOf<String?>(null) }
+    // rememberSaveable: la transcripción sobrevive a salir de pantalla y volver.
+    var transcript by rememberSaveable(message.id) { mutableStateOf<String?>(null) }
+    var transcriptError by remember(message.id) { mutableStateOf<String?>(null) }
     var transcribing by remember(message.id) { mutableStateOf(false) }
     val transcribeScope = rememberCoroutineScope()
     val ctx = LocalContext.current
@@ -450,23 +483,38 @@ internal fun VoiceMessageContent(message: Message, isMine: Boolean, onResignVoic
                 else MaterialTheme.colorScheme.onSurfaceVariant
             )
         } else if (message.voiceUrl.isNotBlank()) {
-            TextButton(
-                onClick = {
-                    if (!transcribing) {
-                        transcribing = true
-                        transcribeScope.launch {
-                            val result = com.vivid.app.util.VoiceTranscriber.transcribeUrl(ctx, message.voiceUrl)
-                            transcribing = false
-                            result.onSuccess { transcript = it }
+            Column {
+                TextButton(
+                    onClick = {
+                        if (!transcribing) {
+                            transcribing = true
+                            transcriptError = null
+                            transcribeScope.launch {
+                                val result = com.vivid.app.util.VoiceTranscriber.transcribeUrl(ctx, message.voiceUrl)
+                                transcribing = false
+                                result.onSuccess { transcript = it }
+                                    .onFailure { error ->
+                                        transcriptError = error.message
+                                            ?.takeIf { it.isNotBlank() }
+                                            ?: "No se pudo transcribir el audio"
+                                    }
+                            }
                         }
-                    }
-                },
-                enabled = !transcribing,
-                contentPadding = PaddingValues(horizontal = VividSpace.xxs, vertical = 0.dp)
-            ) {
-                Icon(Icons.Default.Subtitles, contentDescription = null, modifier = Modifier.size(16.dp))
-                Spacer(Modifier.width(VividSpace.xxs))
-                Text(if (transcribing) "Transcribiendo…" else "Transcribir")
+                    },
+                    enabled = !transcribing,
+                    contentPadding = PaddingValues(horizontal = VividSpace.xxs, vertical = 0.dp)
+                ) {
+                    Icon(Icons.Default.Subtitles, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(VividSpace.xxs))
+                    Text(if (transcribing) "Transcribiendo…" else "Transcribir")
+                }
+                if (transcriptError != null) {
+                    Text(
+                        text = transcriptError!!,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
             }
         }
     }

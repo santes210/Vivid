@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.IconButton
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -31,6 +32,7 @@ import androidx.compose.foundation.lazy.staggeredgrid.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Share
@@ -235,6 +237,7 @@ fun ExploreScreen(
                     posts = posts,
                     suggestions = suggestions,
                     onSuggestionFollow = { exploreViewModel.toggleFollowSuggestion(it) },
+                    onSuggestionDismiss = { exploreViewModel.dismissSuggestion(it) },
                     onSuggestionProfile = onProfileClick,
                     onSelectTag = { tag ->
                         if (tag != selectedTag) haptics.tick()
@@ -258,6 +261,7 @@ private fun ColumnScope.ExploreBrowseContent(
     posts: LazyPagingItems<PostData>,
     suggestions: List<WhoToFollowUser> = emptyList(),
     onSuggestionFollow: (WhoToFollowUser) -> Unit = {},
+    onSuggestionDismiss: (String) -> Unit = {},
     onSuggestionProfile: (String) -> Unit = {},
     onSelectTag: (String) -> Unit,
     onPostClick: (String) -> Unit
@@ -315,6 +319,19 @@ private fun ColumnScope.ExploreBrowseContent(
                         modifier = Modifier.padding(VividSpace.s),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                            IconButton(
+                                onClick = { onSuggestionDismiss(user.uid) },
+                                modifier = Modifier.size(28.dp)
+                            ) {
+                                Icon(
+                                    Icons.Default.Close,
+                                    contentDescription = "Descartar sugerencia",
+                                    modifier = Modifier.size(16.dp),
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
                         com.vivid.app.ui.components.UserAvatar(
                             imageUrl = user.avatarUrl,
                             name = user.displayName.ifBlank { user.username },

@@ -19,6 +19,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Favorite
@@ -84,7 +85,8 @@ private data class ViewerStory(
     val highlighted: Boolean = false,
     // Overlays interactivos persistidos (vídeo): dibujo/encuesta/enlace.
     // En foto van quemados en el bitmap y aquí llegan vacíos.
-    val overlays: List<StoryOverlay> = emptyList()
+    val overlays: List<StoryOverlay> = emptyList(),
+    val audience: String = "public"
 )
 
 data class StoryViewer(
@@ -151,7 +153,8 @@ fun StoryViewerRoute(
                             type = story.type,
                             expiresAt = story.expiresAt,
                             highlighted = story.highlighted,
-                            overlays = story.overlays
+                            overlays = story.overlays,
+                            audience = story.audience
                         )
                     }
                     if (cachedMapped.isNotEmpty()) {
@@ -193,7 +196,8 @@ fun StoryViewerRoute(
                 type = story.type,
                 expiresAt = story.expiresAt,
                 highlighted = story.highlighted,
-                overlays = story.overlays
+                overlays = story.overlays,
+                audience = story.audience
             )
         }
         stories = mappedStories
@@ -659,7 +663,26 @@ private fun StoryViewerOverlay(
             StoryHeaderAvatar(story)
             Spacer(Modifier.width(VividSpace.xs))
             Column {
-                Text(story.username, color = Color.White, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(story.username, color = Color.White, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold))
+                    if (story.audience == "close_friends") {
+                        Spacer(Modifier.width(VividSpace.xxs))
+                        Surface(
+                            shape = VividExpressiveShapes.ChipSelected,
+                            color = Color(0xFF2E7D32),
+                            contentColor = Color.White
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = VividSpace.xxs, vertical = 1.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(Icons.Filled.Star, contentDescription = null, modifier = Modifier.size(11.dp))
+                                Spacer(Modifier.width(2.dp))
+                                Text("Mejores amigos", style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold))
+                            }
+                        }
+                    }
+                }
                 if (isOwner && viewersCount > 0) {
                     Text("$viewersCount vistas", color = Color.White.copy(alpha = 0.85f), style = MaterialTheme.typography.labelSmall)
                 }

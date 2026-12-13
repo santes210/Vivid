@@ -15,6 +15,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Email
+import androidx.compose.material.icons.filled.Group
 import androidx.compose.material.icons.filled.GroupAdd
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.outlined.CheckCircle
@@ -510,6 +511,7 @@ fun ChatListScreen(onChatClick: (chatId: String, otherUserId: String, otherUserN
                                 ) {
                                     Checkbox(
                                         checked = memberId in groupMemberIds,
+                                        enabled = memberId in groupMemberIds || groupMemberIds.size < 49,
                                         onCheckedChange = { checked ->
                                             groupMemberIds = if (checked) groupMemberIds + memberId else groupMemberIds - memberId
                                         }
@@ -696,6 +698,24 @@ fun ChatPreviewCard(chat: ChatPreview, currentUserId: String, onClick: () -> Uni
 
 @Composable
 private fun AvatarForChat(chat: ChatPreview) {
+    // Grupo: icono de grupo sobre contenedor tonal (sin avatar único).
+    if (chat.chatId.startsWith("group_")) {
+        Box(
+            modifier = Modifier
+                .size(56.dp)
+                .clip(CircleShape)
+                .background(MaterialTheme.colorScheme.tertiaryContainer),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                androidx.compose.material.icons.Icons.Filled.Group,
+                contentDescription = "Grupo",
+                tint = MaterialTheme.colorScheme.onTertiaryContainer,
+                modifier = Modifier.size(28.dp)
+            )
+        }
+        return
+    }
     com.vivid.app.ui.components.UserAvatar(
         imageUrl = chat.avatarUrl,
         name = chat.otherUserName,

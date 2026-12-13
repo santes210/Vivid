@@ -154,6 +154,8 @@ class ChatViewModel @Inject constructor(
                 loadMessages(chatId)
                 if (!isGroup) observeTyping(chatId, receiverId)
                 chatRepository.markChatAsRead(chatId)
+                // Limpieza real de temporales caducados (Firestore propios + Room).
+                runCatching { chatRepository.cleanupExpiredMessages(chatId) }
             } catch (error: Exception) {
                 Log.e(TAG, "No se pudo preparar el chat $chatId", error)
                 showError(
@@ -205,7 +207,10 @@ class ChatViewModel @Inject constructor(
             chatRepository.getMessagesFlow(chatId).collect { messages ->
                 _messages.value = messages
 
-                if (messages.any { it.senderId != currentUserId && !it.isRead }) {
+                // En grupos isRead es compartido (un solo flag por mensaje):
+                // marcarlo aquí lo pondría leído para todos. Solo DM.
+                if (!chatId.startsWith("group_") &&
+                    messages.any { it.senderId != currentUserId && !it.isRead }) {
                     launch {
                         chatRepository.markMessagesAsRead(chatId)
                     }
@@ -383,7 +388,7 @@ class ChatViewModel @Inject constructor(
                             )
                         }
 
-                        if (!event.message.isRead) {
+                        if (!event.message.isRead && !chatId.startsWith("group_")) {
                             chatRepository.markMessagesAsRead(chatId)
                         }
                     }

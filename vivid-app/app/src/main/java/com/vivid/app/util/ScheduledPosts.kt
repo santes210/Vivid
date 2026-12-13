@@ -1,6 +1,9 @@
 package com.vivid.app.util
 
+import android.app.NotificationChannel
+import android.app.NotificationManager
 import android.content.Context
+import android.os.Build
 import android.util.Base64
 import android.util.Log
 import androidx.work.Constraints
@@ -9,6 +12,7 @@ import androidx.work.ExistingWorkPolicy
 import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
+import androidx.core.app.NotificationCompat
 import androidx.work.WorkerParameters
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FieldValue
@@ -154,6 +158,7 @@ class ScheduledPostWorker(context: Context, params: WorkerParameters) :
         }
         return try {
             publish(draft)
+            runCatching { notifyPublished(draft) }
             ScheduledPostStore.remove(applicationContext, draft.id)
             draft.imagePath.takeIf { it.isNotBlank() }?.let { runCatching { File(it).delete() } }
             Result.success()
@@ -161,6 +166,30 @@ class ScheduledPostWorker(context: Context, params: WorkerParameters) :
             Log.w("ScheduledPostWorker", "Fallo publicando programado $id (intento $runAttemptCount)", e)
             if (runAttemptCount < 5) Result.retry() else Result.failure()
         }
+    }
+
+    private fun notifyPublished(draft: ScheduledPostDraft) {
+        val nm = applicationContext.getSystemService(Context.NOTIFICATION_SERVICE)
+            as NotificationManager
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            nm.createNotificationChannel(
+                NotificationChannel(
+                    "scheduled_posts",
+                    "Publicaciones programadas",
+                    NotificationManager.IMPORTANCE_DEFAULT
+                )
+            )
+        }
+        val text = draft.caption.ifBlank {
+            if (draft.kind == "photo") "Foto programada" else "Post de texto"
+        }
+        val notification = NotificationCompat.Builder(applicationContext, "scheduled_posts")
+            .setSmallIcon(android.R.drawable.ic_dialog_info)
+            .setContentTitle("Tu publicación programada se publicó")
+            .setContentText(text.take(90))
+            .setAutoCancel(true)
+            .build()
+        runCatching { nm.notify(draft.id.hashCode(), notification) }
     }
 
     private suspend fun publish(draft: ScheduledPostDraft) {

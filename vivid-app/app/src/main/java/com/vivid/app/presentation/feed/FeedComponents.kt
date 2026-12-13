@@ -719,6 +719,19 @@ internal fun PostCard(
                                 result.onSuccess { translated ->
                                     translatedCaption = translated
                                     showTranslated = translated != post.caption
+                                    if (translated == post.caption) {
+                                        android.widget.Toast.makeText(
+                                            context,
+                                            "Ya está en tu idioma o no se pudo detectar otro",
+                                            android.widget.Toast.LENGTH_SHORT
+                                        ).show()
+                                    }
+                                }.onFailure {
+                                    android.widget.Toast.makeText(
+                                        context,
+                                        "No se pudo traducir (descarga el modelo e inténtalo de nuevo)",
+                                        android.widget.Toast.LENGTH_SHORT
+                                    ).show()
                                 }
                             }
                         }

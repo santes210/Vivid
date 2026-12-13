@@ -39,6 +39,14 @@ interface MessageDao {
     @Query("UPDATE messages SET reaction = :reaction WHERE id = :messageId")
     suspend fun updateReaction(messageId: String, reaction: String)
 
+    /** Mensajes temporales ya caducados de un chat (para limpieza real). */
+    @Query("SELECT * FROM messages WHERE chatId = :chatId AND expiresAt > 0 AND expiresAt <= :now")
+    suspend fun getExpiredMessages(chatId: String, now: Long): List<MessageEntity>
+
+    /** Borra de la caché local los mensajes temporales caducados. */
+    @Query("DELETE FROM messages WHERE chatId = :chatId AND expiresAt > 0 AND expiresAt <= :now")
+    suspend fun deleteExpiredMessages(chatId: String, now: Long)
+
     /** Persiste una edición de texto (type=text) con su marca lastEditedAt. */
     @Query("UPDATE messages SET text = :text, lastEditedAt = :lastEditedAt WHERE id = :messageId")
     suspend fun updateText(messageId: String, text: String, lastEditedAt: Long)
