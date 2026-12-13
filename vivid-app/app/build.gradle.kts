@@ -171,9 +171,11 @@ android {
     //
     // Ola 2 (modernización): Compose 2026.12/Coil 3.7 exigen compileSdk
     // 37.1+ (checkAarMetadata lo verifica y rompía el build con 37.0).
-    // AGP 9.5.3 + Gradle 9.9.4. Esto NO cambia targetSdk: el runtime sigue
-    // en 36 hasta completar la QA de Android 17.
-    compileSdk = 37.1
+    // AGP 9.5: compileSdk es Int (major) y la minor va en compileSdkMinor.
+    // Esto NO cambia targetSdk: el runtime sigue en 36 hasta la QA de
+    // Android 17.
+    compileSdk = 37
+    compileSdkMinor = 1
     buildToolsVersion = "37.0.0"
 
     defaultConfig {
