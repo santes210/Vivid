@@ -400,6 +400,9 @@ dependencies {
     implementation(libs.androidx.media3.common)
     implementation(libs.androidx.media3.datasource)
     implementation(libs.androidx.media3.database)
+    // Sesión de reproducción (notificación multimedia del sistema) para el
+    // reproductor de música integrado.
+    implementation(libs.androidx.media3.session)
 
     implementation(libs.okhttp)
     implementation(libs.kotlinx.serialization.json)

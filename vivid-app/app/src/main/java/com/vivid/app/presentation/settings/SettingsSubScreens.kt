@@ -756,7 +756,7 @@ private fun VividSeedPaletteSelector(
 // Contenido y multimedia
 // ─────────────────────────────────────────────────────────────
 @Composable
-fun ContenidoSettingsScreen(onBack: () -> Unit) {
+fun ContenidoSettingsScreen(onBack: () -> Unit, onOpenMusicPlayer: () -> Unit = {}) {
     val context = LocalContext.current
     val firestore = FirebaseFirestore.getInstance()
     val user = FirebaseAuth.getInstance().currentUser
@@ -797,6 +797,13 @@ fun ContenidoSettingsScreen(onBack: () -> Unit) {
         ) {
             item {
                 VividSettingsGroup(title = "Reproducción") {
+                    VividSettingsItem(
+                        title = "Reproductor de música",
+                        subtitle = "Tu música del dispositivo y la librería Vivid",
+                        icon = Icons.Outlined.MusicNote,
+                        onClick = onOpenMusicPlayer,
+                        showDivider = true
+                    )
                     VividSettingsSwitchItem(title = "Reproducción automática de Reels", subtitle = if (autoplay) "En Wi-Fi y datos" else "Pausada", icon = Icons.Outlined.PlayCircle, checked = autoplay, onCheckedChange = { SettingsManager.setAutoplayReels(context, it); upd("autoplayReels", it) }, showDivider = true)
                     VividSettingsSwitchItem(title = "Mostrar Reels en el Feed", subtitle = if (showInFeed) "Visibles en inicio" else "Solo en pestaña", icon = Icons.Outlined.VideoLibrary, checked = showInFeed, onCheckedChange = { SettingsManager.setShowReelsInFeed(context, it); upd("showReelsInFeed", it) }, showDivider = true)
                     VividSettingsSwitchItem(title = "Subidas en HD", subtitle = if (hd) "Calidad original" else "Comprimido", icon = Icons.Outlined.Hd, checked = hd, onCheckedChange = { SettingsManager.setHdUploads(context, it); upd("hdUploadsEnabled", it) }, showDivider = true)

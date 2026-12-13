@@ -27,6 +27,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -72,7 +73,9 @@ import com.vivid.app.presentation.explore.ExploreScreen
 import com.vivid.app.presentation.explore.rememberExploreSession
 import com.vivid.app.presentation.search.SearchUser
 import com.vivid.app.presentation.stories.CreateStoryScreen
+import com.vivid.app.presentation.music.MiniMusicPlayerBar
 import com.vivid.app.presentation.stories.StoryViewerRoute
+import com.vivid.app.util.music.MusicPlayerManager
 import com.vivid.app.theme.LocalVividAnimationsEnabled
 import com.vivid.app.theme.SoraFamily
 import com.vivid.app.theme.VividSpace
@@ -113,6 +116,7 @@ sealed class Screen(
     object SettingsStorage : Screen("settings/storage", "Almacenamiento")
     object SettingsHelp : Screen("settings/help", "Ayuda")
     object SettingsAbout : Screen("settings/about", "Acerca")
+    object MusicPlayer : Screen("music_player", "Reproductor")
     object CameraVideo : Screen("camera_video", "Grabar")
     object VideoTrimmer : Screen("video_trimmer", "Trim")
     object PermissionsOnboarding : Screen("permissions_onboarding", "Permisos")
@@ -279,20 +283,31 @@ fun VividNavigation(
 
     Scaffold(
         bottomBar = {
-            if (showBottomBar) {
-                VividBottomBar(
-                    currentRoute = currentRoute,
-                    destinations = primaryDestinations,
-                    onNavigate = { screen ->
-                        if (!currentRoute.matchesRoute(screen.route)) {
-                            navController.navigate(screen.route.substringBefore('?')) {
-                                popUpTo(Screen.Feed.route) { saveState = true }
-                                launchSingleTop = true
-                                restoreState = true
+            Column {
+                // Miniplayer global: solo cuando hay música cargada, y ni en
+                // el propio reproductor ni en pantallas inmersivas (reels,
+                // chat, cámara) para no tapar sus controles.
+                val musicState by MusicPlayerManager.state.collectAsState()
+                if (musicState.hasMedia && !isImmersive && currentRoute != Screen.MusicPlayer.route) {
+                    MiniMusicPlayerBar(
+                        onOpenPlayer = { navController.navigate(Screen.MusicPlayer.route) }
+                    )
+                }
+                if (showBottomBar) {
+                    VividBottomBar(
+                        currentRoute = currentRoute,
+                        destinations = primaryDestinations,
+                        onNavigate = { screen ->
+                            if (!currentRoute.matchesRoute(screen.route)) {
+                                navController.navigate(screen.route.substringBefore('?')) {
+                                    popUpTo(Screen.Feed.route) { saveState = true }
+                                    launchSingleTop = true
+                                    restoreState = true
+                                }
                             }
                         }
-                    }
-                )
+                    )
+                }
             }
         },
         containerColor = MaterialTheme.colorScheme.background,
@@ -559,6 +574,12 @@ fun VividNavigation(
             }
             composable(Screen.SettingsContent.route) {
                 com.vivid.app.presentation.settings.ContenidoSettingsScreen(
+                    onBack = { navController.popBackStack() },
+                    onOpenMusicPlayer = { navController.navigate(Screen.MusicPlayer.route) }
+                )
+            }
+            composable(Screen.MusicPlayer.route) {
+                com.vivid.app.presentation.music.MusicPlayerScreen(
                     onBack = { navController.popBackStack() }
                 )
             }
