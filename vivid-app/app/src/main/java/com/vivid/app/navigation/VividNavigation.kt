@@ -636,7 +636,12 @@ fun VividNavigation(
                 })
             }
             composable(Screen.FollowRequests.route) {
-                FollowRequestsScreen(onBack = { navController.popBackStack() })
+                FollowRequestsScreen(
+                    onBack = { navController.popBackStack() },
+                    onOpenProfile = { uid ->
+                        navController.navigate("profile/${Uri.encode(uid)}")
+                    }
+                )
             }
             composable(Screen.CloseFriends.route) {
                 CloseFriendsScreen(onBack = { navController.popBackStack() })
