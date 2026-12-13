@@ -281,6 +281,13 @@ android {
             checkReleaseBuilds = false
         }
     }
+
+    testOptions {
+        // Sin esto, los stubs de android.jar lanzan RuntimeException en los
+        // unit tests JVM (p. ej. android.util.Log en rutas de error del
+        // WorkerStorageProvider). Con true devuelven valores por defecto.
+        unitTests.isReturnDefaultValues = true
+    }
 }
 
 // AGP 9 integra la compilación Kotlin. `kotlinOptions` y
@@ -396,6 +403,9 @@ dependencies {
     // Servidor HTTP falso (misma versión que OkHttp) para tests de red del
     // WorkerStorageProvider/PushSender sin tocar la red real.
     testImplementation(libs.mockwebserver)
+    // org.json real en tests: el stub de android.jar lanza "Stub!" al
+    // parsear (WorkerStorageProvider usa JSONObject en cada llamada).
+    testImplementation(libs.org.json)
     // TestDriver de WorkManager para probar PushNotificationWorker.
     testImplementation(libs.androidx.work.testing)
     testImplementation(libs.room.testing)
