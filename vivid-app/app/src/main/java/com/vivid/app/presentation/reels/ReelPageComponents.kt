@@ -184,6 +184,14 @@ internal fun ReelPage(
     var isPlayerReady by remember(reel.id) { mutableStateOf(false) }
     var showHeartAnimation by remember(reel.id) { mutableStateOf(false) }
     var lastTapTime by remember(reel.id) { mutableStateOf(0L) }
+    // Valores siempre frescos dentro de los gestos: pointerInput(reel.id) no
+    // se recrea al cambiar de estado, y sin esto el tap lee el wantsPlayback
+    // del primer frame (pausa una vez y nunca despausa) y el 2x no se suelta.
+    val currentWantsPlayback by rememberUpdatedState(wantsPlayback)
+    val currentIsLiked by rememberUpdatedState(isLiked)
+    val currentPlaybackSpeed by rememberUpdatedState(playbackSpeed)
+    val currentPlayer by rememberUpdatedState(exoPlayer)
+
     var showComments by remember(reel.id) { mutableStateOf(false) }
     var relationshipState by remember(reel.userId) { mutableStateOf(FollowRelationshipState()) }
     var isFollowLoading by remember(reel.userId) { mutableStateOf(false) }
@@ -232,7 +240,7 @@ internal fun ReelPage(
                 detectTapGestures(
                     onDoubleTap = {
                         // Doble tap = like
-                        if (!isLiked) {
+                        if (!currentIsLiked) {
                             haptics.confirm()
                             isLiked = true
                             likeCount++
@@ -250,7 +258,7 @@ internal fun ReelPage(
                         }
                     },
                     onTap = {
-                        if (!wantsPlayback) {
+                        if (!currentWantsPlayback) {
                             manuallyStarted = true
                             isPausedByUser = false
                         } else {
@@ -261,16 +269,20 @@ internal fun ReelPage(
                         // Mantener pulsado: 2× hasta soltar (estilo TikTok).
                         if (!speedBoosted) {
                             speedBoosted = true
-                            exoPlayer.setPlaybackSpeed(2f)
+                            currentPlayer.setPlaybackSpeed(2f)
                         }
                     },
                     onPress = {
-                        if (speedBoosted) {
-                            try {
-                                awaitRelease()
-                            } finally {
+                        // SIEMPRE esperar la suelta: el 2x empieza DESPUÉS de
+                        // pulsar (long-press), así que decidir aquí con el
+                        // valor actual dejaba la velocidad en 2x para siempre.
+                        // El finally también corre si el gesto se cancela.
+                        try {
+                            awaitRelease()
+                        } finally {
+                            if (speedBoosted) {
                                 speedBoosted = false
-                                exoPlayer.setPlaybackSpeed(playbackSpeed)
+                                currentPlayer.setPlaybackSpeed(currentPlaybackSpeed)
                             }
                         }
                     }
