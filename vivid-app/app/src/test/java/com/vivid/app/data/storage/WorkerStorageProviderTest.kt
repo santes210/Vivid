@@ -1,5 +1,6 @@
 package com.vivid.app.data.storage
 
+import android.app.Application
 import com.google.android.gms.tasks.Tasks
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseUser
@@ -27,9 +28,14 @@ import org.robolectric.annotation.Config
  * Robolectric (SDK 34): en JVM pura, los stubs de android.jar rompen la
  * inicialización de FirebasePerf (NetworkRequestMetricBuilder usa
  * android.os.Bundle real). Con el framework real eso no ocurre.
+ *
+ * Application base (no VividApplication): nuestro onCreate llama a
+ * FirebaseCrashlytics.getInstance() y en Robolectric no hay FirebaseApp
+ * inicializado ("Default FirebaseApp is not initialized"). Este test solo
+ * necesita el framework + MockWebServer; FirebaseAuth va mockeado.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34])
+@Config(application = Application::class, sdk = [34])
 class WorkerStorageProviderTest {
 
     private lateinit var server: MockWebServer
