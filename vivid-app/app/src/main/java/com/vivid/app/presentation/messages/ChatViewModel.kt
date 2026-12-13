@@ -1071,6 +1071,39 @@ class ChatViewModel @Inject constructor(
         }
     }
 
+    /** Fija/desfija un mensaje en el chat (campo pinnedMessageId del documento del chat). */
+    fun setPinnedMessage(chatId: String, messageId: String?) {
+        viewModelScope.launch {
+            runCatching {
+                val ref = firestore.collection("chats").document(chatId)
+                if (messageId == null) {
+                    ref.update("pinnedMessageId", com.google.firebase.firestore.FieldValue.delete()).await()
+                } else {
+                    ref.update("pinnedMessageId", messageId).await()
+                }
+            }
+        }
+    }
+
+    /** Transcripción en texto del chat para exportar a .txt (Descargas/Vivid). */
+    fun buildChatExport(receiverName: String): String {
+        val dateFormat = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", java.util.Locale.getDefault())
+        val header = "Conversación con $receiverName\nExportado el ${dateFormat.format(java.util.Date())}\n\n"
+        val body = _messages.value.sortedBy { it.timestamp }.joinToString("\n") { message ->
+            val whenText = dateFormat.format(java.util.Date(message.timestamp))
+            val who = if (message.senderId == currentUserId) "Yo" else receiverName
+            val content = when (message.type) {
+                "image" -> "[Imagen] ${message.imageUrl}"
+                "voice" -> "[Nota de voz ${message.voiceDurationMs / 1000}s] ${message.voiceUrl}"
+                "story_reply" -> "[Respuesta a story] ${message.text}"
+                else -> message.text
+            }
+            val edited = if (message.isEdited) " (editado)" else ""
+            "[$whenText] $who: $content$edited"
+        }
+        return header + body
+    }
+
     fun onMicrophonePermissionDenied() {
         showError(
             "Necesitas permitir el micrófono para enviar notas de voz"

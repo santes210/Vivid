@@ -6,8 +6,11 @@ import androidx.paging.Pager
 import androidx.paging.PagingConfig
 import androidx.paging.PagingData
 import androidx.paging.cachedIn
+import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.Query
 import com.vivid.app.data.local.dao.PostDao
+import com.vivid.app.domain.repository.FollowRepository
 import com.vivid.app.data.local.entity.toCachedEntity
 import com.vivid.app.data.paging.ExplorePaging
 import com.vivid.app.data.storage.StorageProvider
@@ -17,6 +20,7 @@ import com.vivid.app.presentation.feed.PostData
 import com.vivid.app.util.Hashtags
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -32,6 +36,16 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
+/** Usuario sugerido para seguir (top por followersCount, sin los ya seguidos). */
+@androidx.compose.runtime.Immutable
+data class WhoToFollowUser(
+    val uid: String,
+    val username: String,
+    val displayName: String,
+    val avatarUrl: String,
+    val followersCount: Long = 0L
+)
+
 /** Chip de Explorar: un hashtag real con cuántos posts recientes lo usan. */
 @androidx.compose.runtime.Immutable
 data class ExploreTag(
@@ -45,8 +59,48 @@ class ExploreViewModel @Inject constructor(
     private val hashtagRepository: HashtagRepository,
     private val postDao: PostDao,
     private val exploreSession: ExploreSession,
-    private val storage: StorageProvider
+    private val storage: StorageProvider,
+    private val followRepository: FollowRepository
 ) : ViewModel() {
+
+    private val _suggestions = MutableStateFlow<List<WhoToFollowUser>>(emptyList())
+    val suggestions: StateFlow<List<WhoToFollowUser>> = _suggestions.asStateFlow()
+
+    /** Top cuentas por seguidores excluyendo a mí mismo, ya seguidos y (los filtra la UI) bloqueados. */
+    fun loadSuggestions() {
+        val uid = FirebaseAuth.getInstance().currentUser?.uid.orEmpty()
+        if (uid.isBlank()) return
+        viewModelScope.launch {
+            runCatching {
+                val following = firestore.collection("users").document(uid)
+                    .collection("following").get()
+                    .await().documents.map { it.id }.toSet()
+                val docs = firestore.collection("users")
+                    .orderBy("followersCount", Query.Direction.DESCENDING)
+                    .limit(24)
+                    .get().await().documents
+                docs.filter { it.id != uid && it.id !in following }
+                    .take(8)
+                    .map { doc ->
+                        WhoToFollowUser(
+                            uid = doc.id,
+                            username = doc.getString("username").orEmpty(),
+                            displayName = doc.getString("displayName").orEmpty(),
+                            avatarUrl = doc.getString("avatarUrl")
+                                ?: doc.getString("userAvatar").orEmpty(),
+                            followersCount = doc.getLong("followersCount") ?: 0L
+                        )
+                    }
+            }.onSuccess { _suggestions.value = it }
+        }
+    }
+
+    fun toggleFollowSuggestion(user: WhoToFollowUser) {
+        viewModelScope.launch {
+            runCatching { followRepository.toggleFollow(user.uid) }
+            loadSuggestions()
+        }
+    }
 
     private val _selectedTag = MutableStateFlow(ExplorePaging.ALL_TAG)
     val selectedTag: StateFlow<String> = _selectedTag.asStateFlow()

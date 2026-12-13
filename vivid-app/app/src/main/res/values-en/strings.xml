@@ -505,6 +505,14 @@
     <string name="qr_scan_invalid">That QR code is not a Vivid profile</string>
     <string name="qr_scan_permission">Camera permission is needed to scan</string>
     <string name="story_save">Save story</string>
+    <string name="chat_pin">Pin message</string>
+    <string name="chat_unpin">Unpin message</string>
+    <string name="chat_pinned_title">Pinned message</string>
+    <string name="chat_export">Export chat</string>
+    <string name="chat_exported">Chat exported to Downloads/Vivid</string>
+    <string name="chat_export_failed">Could not export the chat</string>
+    <string name="explore_who_to_follow">Who to follow</string>
+    <string name="explore_followers_count">%1$d followers</string>
     <string name="feed_for_you_tab">For you</string>
     <string name="feed_following_tab">Following</string>
     <string name="feed_following_empty">No posts to show from the accounts you follow. Follow more people or refresh for updates.</string>

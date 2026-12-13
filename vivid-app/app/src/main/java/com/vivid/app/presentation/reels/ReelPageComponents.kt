@@ -9,6 +9,8 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.items
@@ -114,6 +116,7 @@ internal fun ReelPage(
     var playbackSpeed by remember(reel.id) { mutableFloatStateOf(1f) }
     val playbackPolicy = com.vivid.app.util.rememberPlaybackPolicy()
     var isPausedByUser by remember(reel.id) { mutableStateOf(false) }
+    var speedBoosted by remember(reel.id) { mutableStateOf(false) }
     var manuallyStarted by remember(reel.id) { mutableStateOf(false) }
     LaunchedEffect(isPlaying) { if (!isPlaying) manuallyStarted = false }
     val wantsPlayback = com.vivid.app.util.PlaybackPolicy.shouldPlayVideo(
@@ -225,37 +228,71 @@ internal fun ReelPage(
         modifier = Modifier
             .fillMaxSize()
             .background(Color.Black)
-            .clickable {
-                val now = System.currentTimeMillis()
-                if (now - lastTapTime < 300) {
-                    // Doble tap = like
-                    if (!isLiked) {
-                        haptics.confirm()
-                        isLiked = true
-                        likeCount++
-                        showHeartAnimation = true
-                        scope.launch {
-                            runCatching { setReelLike(reel.id, currentUserId, true) }
-                                .onFailure {
-                                    isLiked = false
-                                    likeCount = (likeCount - 1).coerceAtLeast(0)
-                                }
+            .pointerInput(reel.id) {
+                detectTapGestures(
+                    onDoubleTap = {
+                        // Doble tap = like
+                        if (!isLiked) {
+                            haptics.confirm()
+                            isLiked = true
+                            likeCount++
+                            showHeartAnimation = true
+                            scope.launch {
+                                runCatching { setReelLike(reel.id, currentUserId, true) }
+                                    .onFailure {
+                                        isLiked = false
+                                        likeCount = (likeCount - 1).coerceAtLeast(0)
+                                    }
+                            }
+                        } else {
+                            haptics.tick()
+                            showHeartAnimation = true
                         }
-                    } else {
-                        haptics.tick()
-                        showHeartAnimation = true
+                    },
+                    onTap = {
+                        if (!wantsPlayback) {
+                            manuallyStarted = true
+                            isPausedByUser = false
+                        } else {
+                            isPausedByUser = true
+                        }
+                    },
+                    onLongPress = {
+                        // Mantener pulsado: 2× hasta soltar (estilo TikTok).
+                        if (!speedBoosted) {
+                            speedBoosted = true
+                            exoPlayer.setPlaybackSpeed(2f)
+                        }
+                    },
+                    onPress = {
+                        if (speedBoosted) {
+                            try {
+                                awaitRelease()
+                            } finally {
+                                speedBoosted = false
+                                exoPlayer.setPlaybackSpeed(playbackSpeed)
+                            }
+                        }
                     }
-                } else {
-                    if (!wantsPlayback) {
-                        manuallyStarted = true
-                        isPausedByUser = false
-                    } else {
-                        isPausedByUser = true
-                    }
-                }
-                lastTapTime = now
+                )
             }
     ) {
+        if (speedBoosted) {
+            Surface(
+                shape = VividExpressiveShapes.ChipSelected,
+                color = Color.Black.copy(alpha = 0.55f),
+                contentColor = Color.White,
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(top = VividSpace.l)
+            ) {
+                Text(
+                    "2×",
+                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                    modifier = Modifier.padding(horizontal = VividSpace.s, vertical = VividSpace.xxs)
+                )
+            }
+        }
         // Thumbnail mientras carga
         if (!isPlayerReady && reel.thumbnailUrl.isNotBlank()) {
             com.vivid.app.ui.components.VividAsyncImage(

@@ -521,6 +521,14 @@
     <string name="qr_scan_invalid">Ese código QR no es un perfil de Vivid</string>
     <string name="qr_scan_permission">Se necesita el permiso de cámara para escanear</string>
     <string name="story_save">Guardar story</string>
+    <string name="chat_pin">Fijar mensaje</string>
+    <string name="chat_unpin">Desfijar mensaje</string>
+    <string name="chat_pinned_title">Mensaje fijado</string>
+    <string name="chat_export">Exportar chat</string>
+    <string name="chat_exported">Chat exportado a Descargas/Vivid</string>
+    <string name="chat_export_failed">No se pudo exportar el chat</string>
+    <string name="explore_who_to_follow">A quién seguir</string>
+    <string name="explore_followers_count">%1$d seguidores</string>
     <string name="feed_for_you_tab">Para ti</string>
     <string name="feed_following_tab">Siguiendo</string>
     <string name="feed_following_empty">No hay publicaciones para mostrar de las cuentas que sigues. Sigue a más personas o actualiza para ver novedades.</string>

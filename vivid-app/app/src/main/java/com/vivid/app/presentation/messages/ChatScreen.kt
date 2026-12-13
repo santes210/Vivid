@@ -46,6 +46,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -65,6 +66,7 @@ import java.util.Date
 import java.util.Locale
 import androidx.compose.ui.graphics.vector.ImageVector
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
@@ -87,7 +89,10 @@ fun ChatScreen(
     viewModel: ChatViewModel = hiltViewModel()
 ) {
     val context = LocalContext.current
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
     val msgFinishRecording = stringResource(R.string.chat_reel_finish_recording)
+    val msgChatExported = stringResource(R.string.chat_exported)
+    val msgChatExportFailed = stringResource(R.string.chat_export_failed)
     val currentUserId = FirebaseAuth.getInstance().currentUser?.uid.orEmpty()
     val clipboardManager = LocalClipboardManager.current
     val animationsEnabled = LocalVividAnimationsEnabled.current
@@ -102,6 +107,17 @@ fun ChatScreen(
     val textSendPhase by viewModel.textSendPhase.collectAsState()
     var messageText by remember(currentUserId, chatId) { mutableStateOf(viewModel.draftText(chatId)) }
     var showMenu by remember { mutableStateOf(false) }
+    var pinnedMessageId by remember(chatId) { mutableStateOf<String?>(null) }
+    DisposableEffect(chatId) {
+        val registration = com.google.firebase.firestore.FirebaseFirestore.getInstance()
+            .collection("chats").document(chatId)
+            .addSnapshotListener { snap, error ->
+                if (error == null && snap != null) {
+                    pinnedMessageId = snap.getString("pinnedMessageId")
+                }
+            }
+        onDispose { registration.remove() }
+    }
     var showAttachMenu by remember { mutableStateOf(false) }
     var activeReactionMessageId by remember { mutableStateOf<String?>(null) }
     var selectedMessageForOptions by remember { mutableStateOf<Message?>(null) }
@@ -235,6 +251,26 @@ fun ChatScreen(
                                     if (receiverId.isNotBlank()) onOpenProfile(receiverId)
                                 }
                             )
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.chat_export)) },
+                                onClick = {
+                                    showMenu = false
+                                    scope.launch {
+                                        val result = com.vivid.app.util.MediaSaver.saveBytesToDownloads(
+                                            context,
+                                            viewModel.buildChatExport(otherUserName).toByteArray(Charsets.UTF_8),
+                                            "vivid_chat_$chatId.txt",
+                                            "text/plain"
+                                        )
+                                        android.widget.Toast.makeText(
+                                            context,
+                                            if (result.isSuccess) msgChatExported else msgChatExportFailed,
+                                            android.widget.Toast.LENGTH_SHORT
+                                        ).show()
+                                    }
+                                },
+                                leadingIcon = { Icon(Icons.Default.Download, null) }
+                            )
                         }
                     }
                 },
@@ -309,6 +345,53 @@ fun ChatScreen(
                                 messages.reversed().forEach { add(MessageListItem.ChatMessage(it)) }
                                 imageUploads.filter { it.phase != ImageUpload.Phase.DONE }.reversed().forEach { add(MessageListItem.Upload(it)) }
                                 voiceUploads.filter { it.phase != ImageUpload.Phase.DONE }.reversed().forEach { add(MessageListItem.Voice(it)) }
+                            }
+                        }
+
+                        // Mensaje fijado: banner con salto al mensaje original.
+                        val pinnedMessage = messages.firstOrNull { it.id == pinnedMessageId }
+                        if (pinnedMessage != null) {
+                            Surface(
+                                shape = VividExpressiveShapes.SmallCard,
+                                color = MaterialTheme.colorScheme.secondaryContainer,
+                                contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = VividSpace.m, vertical = VividSpace.xxs)
+                                    .clickable {
+                                        val idx = listItems.indexOfFirst { item ->
+                                            (item as? MessageListItem.ChatMessage)?.message?.id == pinnedMessage.id
+                                        }
+                                        if (idx >= 0) {
+                                            scope.launch {
+                                                listState.animateScrollToItem(idx + if (isOtherTyping) 1 else 0)
+                                            }
+                                        }
+                                    }
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = VividSpace.s, vertical = VividSpace.xs),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(Icons.Filled.PushPin, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(VividSpace.xs))
+                                    Column(Modifier.weight(1f)) {
+                                        Text(
+                                            stringResource(R.string.chat_pinned_title),
+                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold)
+                                        )
+                                        Text(
+                                            when (pinnedMessage.type) {
+                                                "image" -> "📷 Imagen"
+                                                "voice" -> "🎤 Nota de voz"
+                                                else -> pinnedMessage.text
+                                            },
+                                            style = MaterialTheme.typography.bodySmall,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
                             }
                         }
 
@@ -584,6 +667,17 @@ fun ChatScreen(
                         ListItem(headlineContent = { Text("Copiar texto") }, supportingContent = { Text(message.text.take(80), maxLines = 1) }, leadingContent = { Icon(Icons.Filled.ContentCopy, contentDescription = null, tint = MaterialTheme.colorScheme.primary) }, modifier = Modifier.clip(VividExpressiveShapes.SmallCard).clickable { clipboardManager.setText(AnnotatedString(message.text)); selectedMessageForOptions = null; activeReactionMessageId = null }, colors = ListItemDefaults.colors(containerColor = Color.Transparent))
                     }
                 }
+                ListItem(
+                    headlineContent = { Text(stringResource(if (pinnedMessageId == message.id) R.string.chat_unpin else R.string.chat_pin)) },
+                    supportingContent = { Text(message.text.take(40), maxLines = 1) },
+                    leadingContent = { Icon(Icons.Filled.PushPin, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
+                    modifier = Modifier.clip(VividExpressiveShapes.SmallCard).clickable {
+                        viewModel.setPinnedMessage(chatId, if (pinnedMessageId == message.id) null else message.id)
+                        selectedMessageForOptions = null
+                        activeReactionMessageId = null
+                    },
+                    colors = ListItemDefaults.colors(containerColor = Color.Transparent)
+                )
                 if (message.canBeEditedBy(currentUserId)) {
                     ListItem(
                         headlineContent = { Text(stringResource(R.string.msg_edit)) },

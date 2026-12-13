@@ -14,6 +14,8 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.width
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -220,12 +222,20 @@ fun ExploreScreen(
                 )
             }
 
+            val suggestions by exploreViewModel.suggestions.collectAsState()
+            LaunchedEffect(Unit) {
+                exploreViewModel.loadSuggestions()
+            }
+
             if (!searchExpanded || isTablet) {
                 ExploreBrowseContent(
                     selectedTag = selectedTag,
                     tags = exploreTags,
                     cachedPosts = cachedTagPosts,
                     posts = posts,
+                    suggestions = suggestions,
+                    onSuggestionFollow = { exploreViewModel.toggleFollowSuggestion(it) },
+                    onSuggestionProfile = onProfileClick,
                     onSelectTag = { tag ->
                         if (tag != selectedTag) haptics.tick()
                         exploreViewModel.selectTag(tag)
@@ -246,6 +256,9 @@ private fun ColumnScope.ExploreBrowseContent(
     tags: List<ExploreTag>,
     cachedPosts: List<PostData>,
     posts: LazyPagingItems<PostData>,
+    suggestions: List<WhoToFollowUser> = emptyList(),
+    onSuggestionFollow: (WhoToFollowUser) -> Unit = {},
+    onSuggestionProfile: (String) -> Unit = {},
     onSelectTag: (String) -> Unit,
     onPostClick: (String) -> Unit
 ) {
@@ -278,6 +291,64 @@ private fun ColumnScope.ExploreBrowseContent(
     }
 
     ExploreTopicHeader(tag = selectedTag)
+
+    // ── A quién seguir (top por seguidores, sin seguidos aún) ──
+    if (suggestions.isNotEmpty()) {
+        Text(
+            stringResource(R.string.explore_who_to_follow),
+            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+            modifier = Modifier.padding(horizontal = VividSpace.s, vertical = VividSpace.xs)
+        )
+        LazyRow(
+            horizontalArrangement = Arrangement.spacedBy(VividSpace.s),
+            contentPadding = PaddingValues(horizontal = VividSpace.s)
+        ) {
+            items(suggestions, key = { it.uid }) { user ->
+                Surface(
+                    shape = VividExpressiveShapes.MediumCard,
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    modifier = Modifier
+                        .width(150.dp)
+                        .clickable { onSuggestionProfile(user.uid) }
+                ) {
+                    Column(
+                        modifier = Modifier.padding(VividSpace.s),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        com.vivid.app.ui.components.UserAvatar(
+                            imageUrl = user.avatarUrl,
+                            name = user.displayName.ifBlank { user.username },
+                            size = 56.dp
+                        )
+                        Spacer(Modifier.height(VividSpace.xs))
+                        Text(
+                            user.displayName.ifBlank { user.username },
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            "@${user.username}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            stringResource(R.string.explore_followers_count, user.followersCount),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Spacer(Modifier.height(VividSpace.xs))
+                        FilledTonalButton(onClick = { onSuggestionFollow(user) }) {
+                            Text("Seguir")
+                        }
+                    }
+                }
+            }
+        }
+        Spacer(Modifier.height(VividSpace.s))
+    }
 
     val refreshing = posts.loadState.refresh is LoadState.Loading && posts.itemCount > 0
     VividPullToRefreshBox(
