@@ -39,6 +39,7 @@ data class PostData(
     val archived: Boolean = false,
     // Post de solo texto (sin media): el renderer pinta fondo + caption grande.
     val isTextPost: Boolean = false,
+    val textStyle: String = "",
     // Encuesta del post (opcional): pregunta + 2 opciones; votos en subcolección pollVotes.
     val pollQuestion: String = "",
     val pollOptionA: String = "",

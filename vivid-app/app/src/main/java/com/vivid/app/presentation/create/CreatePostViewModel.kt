@@ -59,7 +59,10 @@ class CreatePostViewModel @Inject constructor(
         musicTrack: com.vivid.app.presentation.create.MusicTrack? = null,
         musicUri: Uri? = null,
         visibility: PostVisibility = PostVisibility.PUBLIC,
-        altText: String = ""
+        altText: String = "",
+        pollQuestion: String = "",
+        pollOptionA: String = "",
+        pollOptionB: String = ""
     ) {
         viewModelScope.launch {
             try {
@@ -209,6 +212,11 @@ class CreatePostViewModel @Inject constructor(
                         "visibility" to visibility.value
                     )
                     postData.putAll(baseMusicMap)
+                    if (pollQuestion.isNotBlank()) {
+                        postData["pollQuestion"] = pollQuestion.trim()
+                        postData["pollOptionA"] = pollOptionA.trim()
+                        postData["pollOptionB"] = pollOptionB.trim()
+                    }
                     try {
                         firestore.collection("posts").document(postId).set(postData).await()
                     } catch (e: Exception) {
@@ -239,6 +247,11 @@ class CreatePostViewModel @Inject constructor(
                         "visibility" to visibility.value
                     )
                     postData.putAll(baseMusicMap)
+                    if (pollQuestion.isNotBlank()) {
+                        postData["pollQuestion"] = pollQuestion.trim()
+                        postData["pollOptionA"] = pollOptionA.trim()
+                        postData["pollOptionB"] = pollOptionB.trim()
+                    }
                     firestore.collection("posts").document(postId).set(postData).await()
                 }
 
@@ -258,6 +271,81 @@ class CreatePostViewModel @Inject constructor(
                 Log.d(TAG, "Post publicado OK (b2=$uploaded, music=${musicTitle.isNotBlank()})")
             } catch (e: Exception) {
                 Log.e(TAG, "Error publicando post", e)
+                _state.value = CreatePostUiState.Error(e.message ?: "Error al publicar")
+            }
+        }
+    }
+
+    /**
+     * Post de solo texto: sin media que subir — el doc lleva postType=text,
+     * el degradado elegido (textStyle) y el texto en caption (hasta 2000).
+     * Opcionalmente encuesta (votos en subcolección pollVotes).
+     */
+    fun publishTextPost(
+        context: Context,
+        text: String,
+        visibility: PostVisibility = PostVisibility.PUBLIC,
+        textStyleId: String = "sunset",
+        pollQuestion: String = "",
+        pollOptionA: String = "",
+        pollOptionB: String = ""
+    ) {
+        viewModelScope.launch {
+            try {
+                val user = auth.currentUser
+                    ?: throw IllegalStateException("No hay sesión activa")
+                val cleanText = text.trim().take(2000)
+                if (cleanText.isEmpty()) throw IllegalStateException("Escribe el texto del post")
+                _state.value = CreatePostUiState.SavingMetadata
+
+                val userDoc = firestore.collection("users").document(user.uid).get().await()
+                val username = userDoc.getString("username")
+                    ?: user.displayName
+                    ?: user.email?.substringBefore('@')
+                    ?: "usuario"
+                val isPrivate = userDoc.getBoolean("isPrivate") ?: false
+                val postId = "post_${user.uid}_${System.currentTimeMillis()}"
+
+                val postData = mutableMapOf<String, Any>(
+                    "userId" to user.uid,
+                    "username" to username,
+                    "isPrivate" to isPrivate,
+                    "postType" to "text",
+                    "textStyle" to textStyleId,
+                    "imageUrl" to "",
+                    "videoUrl" to "",
+                    "storageKey" to "",
+                    "provider" to "text",
+                    "caption" to cleanText,
+                    "altText" to "",
+                    "captionFold" to TextFold.fold(cleanText),
+                    "likesCount" to 0L,
+                    "commentsCount" to 0L,
+                    "timestamp" to System.currentTimeMillis(),
+                    "hashtags" to Hashtags.extract(cleanText),
+                    "visibility" to visibility.value
+                )
+                if (pollQuestion.isNotBlank()) {
+                    postData["pollQuestion"] = pollQuestion.trim()
+                    postData["pollOptionA"] = pollOptionA.trim()
+                    postData["pollOptionB"] = pollOptionB.trim()
+                }
+                firestore.collection("posts").document(postId).set(postData).await()
+
+                runCatching {
+                    firestore.collection("users").document(user.uid)
+                        .set(
+                            mapOf(
+                                "postsCount" to FieldValue.increment(1),
+                                "updatedAt" to System.currentTimeMillis()
+                            ),
+                            com.google.firebase.firestore.SetOptions.merge()
+                        ).await()
+                }
+
+                _state.value = CreatePostUiState.Success
+            } catch (e: Exception) {
+                Log.e(TAG, "Error publicando post de texto", e)
                 _state.value = CreatePostUiState.Error(e.message ?: "Error al publicar")
             }
         }

@@ -555,6 +555,20 @@ internal fun ProfilePostThumbnail(post: ProfilePost, onClick: () -> Unit,
     ) {
         var imageFailed by remember(previewUrl) { mutableStateOf(false) }
         when {
+            post.isTextPost -> Box(
+                modifier = Modifier.fillMaxSize().background(
+                    com.vivid.app.presentation.feed.TextPostStyles.brush(post.textStyle)
+                ),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    post.caption.take(48),
+                    color = androidx.compose.ui.graphics.Color.White,
+                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.padding(VividSpace.xs)
+                )
+            }
             bitmap != null -> Image(bitmap = bitmap!!.asImageBitmap(), contentDescription = post.altText.ifBlank { post.caption }.ifBlank { post.username }, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
             previewUrl.isNotBlank() && !imageFailed -> VividAsyncImage(
                 model = previewUrl,

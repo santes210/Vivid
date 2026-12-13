@@ -193,6 +193,7 @@ internal fun mapExplorePost(doc: DocumentSnapshot, blockedUserIds: Set<String>):
         visibility = visibility,
         archived = doc.getBoolean("archived") == true,
         isTextPost = doc.getString("postType") == "text",
+        textStyle = doc.getString("textStyle").orEmpty(),
         pollQuestion = doc.getString("pollQuestion").orEmpty(),
         pollOptionA = doc.getString("pollOptionA").orEmpty(),
         pollOptionB = doc.getString("pollOptionB").orEmpty()

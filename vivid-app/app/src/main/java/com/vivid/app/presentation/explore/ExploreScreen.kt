@@ -2,6 +2,7 @@ package com.vivid.app.presentation.explore
 
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -597,15 +598,24 @@ internal fun ExplorePostCard(
                 )
             } else {
                 Box(
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .then(if (post.isTextPost) Modifier.background(com.vivid.app.presentation.feed.TextPostStyles.brush(post.textStyle)) else Modifier),
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
                         Hashtags.display(post.caption.take(12).trim()).ifBlank {
                             post.caption.take(10)
                         },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        style = if (post.isTextPost) {
+                            MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
+                        } else {
+                            MaterialTheme.typography.bodySmall
+                        },
+                        color = if (post.isTextPost) androidx.compose.ui.graphics.Color.White
+                        else MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.padding(VividSpace.xs)
                     )
                 }
             }

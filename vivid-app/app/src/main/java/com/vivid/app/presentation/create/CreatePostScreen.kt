@@ -8,6 +8,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.InputChip
@@ -33,7 +34,10 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.navigation.NavController
 import androidx.navigation.compose.currentBackStackEntryAsState
+import androidx.compose.ui.text.style.TextAlign
 import coil3.compose.AsyncImage
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import com.vivid.app.R
 import com.vivid.app.data.paging.ExplorePaging
 import com.vivid.app.domain.model.PostVisibility
@@ -71,6 +75,16 @@ fun CreatePostScreen(
     var draftBusy by remember { mutableStateOf(false) }
     var caption by remember { mutableStateOf("") }
     var selectedImageUri by remember { mutableStateOf<Uri?>(null) }
+    // Post de solo texto + estilo de fondo; encuesta opcional; recorte/filtro de foto.
+    var textOnly by remember { mutableStateOf(false) }
+    var textStyleIndex by remember { mutableStateOf(0) }
+    var pollEnabled by remember { mutableStateOf(false) }
+    var pollQuestion by remember { mutableStateOf("") }
+    var pollOptionA by remember { mutableStateOf("") }
+    var pollOptionB by remember { mutableStateOf("") }
+    var cropRatio by remember { mutableStateOf<Float?>(null) }
+    var photoFilter by remember { mutableStateOf(PhotoFilterPreset.NONE) }
+    val publishScope = rememberCoroutineScope()
     var isUploading by remember { mutableStateOf(false) }
     var uploadProgress by remember { mutableStateOf("") }
     var errorMessage by remember { mutableStateOf<String?>(null) }
@@ -121,6 +135,7 @@ fun CreatePostScreen(
     LaunchedEffect(capturedPhotoPath) {
         if (capturedPhotoPath.isNotBlank()) {
             selectedImageUri = Uri.parse(capturedPhotoPath)
+            textOnly = false
             altText = ""
             errorMessage = null
             currentBackStackEntry?.savedStateHandle?.remove<String>("capturedPhoto")
@@ -133,6 +148,7 @@ fun CreatePostScreen(
     ) { uri: Uri? ->
         if (uri != null) {
             selectedImageUri = uri
+            textOnly = false
             altText = ""
             errorMessage = null
         }
@@ -342,14 +358,20 @@ fun CreatePostScreen(
                         .height(380.dp),
                     contentAlignment = Alignment.Center
                 ) {
-                    if (selectedImageUri != null) {
-                        AsyncImage(
+                    when {
+                        textOnly -> TextPostPreviewContent(
+                            text = caption,
+                            styleIndex = textStyleIndex,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                        selectedImageUri != null -> AsyncImage(
                             model = selectedImageUri,
                             contentDescription = "Imagen seleccionada",
                             modifier = Modifier.fillMaxSize(),
-                            contentScale = ContentScale.Crop
+                            contentScale = ContentScale.Crop,
+                            colorFilter = photoFilter.previewColorFilter()
                         )
-                    } else {
+                        else -> {
                         Column(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             modifier = Modifier.padding(VividSpace.l)
@@ -381,12 +403,82 @@ fun CreatePostScreen(
                             )
                         }
                     }
+                    }
                 }
             }
 
             Spacer(Modifier.height(VividSpace.m))
 
-            // Botones Galería / Cámara — Material You 3
+            // ── Recorte y filtro de foto elegida ──
+            if (!textOnly && selectedImageUri != null) {
+                Text("Recorte", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold))
+                Spacer(Modifier.height(VividSpace.xxs))
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(VividSpace.xs)) {
+                    item {
+                        FilterChip(
+                            selected = cropRatio == null,
+                            onClick = { cropRatio = null },
+                            label = { Text("Original") }
+                        )
+                    }
+                    item {
+                        FilterChip(
+                            selected = cropRatio == 1f,
+                            onClick = { cropRatio = 1f },
+                            label = { Text("1:1") }
+                        )
+                    }
+                    item {
+                        FilterChip(
+                            selected = cropRatio == 4f / 5f,
+                            onClick = { cropRatio = 4f / 5f },
+                            label = { Text("4:5") }
+                        )
+                    }
+                    item {
+                        FilterChip(
+                            selected = cropRatio == 16f / 9f,
+                            onClick = { cropRatio = 16f / 9f },
+                            label = { Text("16:9") }
+                        )
+                    }
+                }
+                Spacer(Modifier.height(VividSpace.xs))
+                Text("Filtro", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold))
+                Spacer(Modifier.height(VividSpace.xxs))
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(VividSpace.xs)) {
+                    PhotoFilterPreset.entries.forEach { preset ->
+                        item {
+                            FilterChip(
+                                selected = photoFilter == preset,
+                                onClick = { photoFilter = preset },
+                                label = { Text(preset.label) }
+                            )
+                        }
+                    }
+                }
+                Spacer(Modifier.height(VividSpace.s))
+            }
+
+            // ── Fondo del post de texto ──
+            if (textOnly) {
+                Text("Fondo", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold))
+                Spacer(Modifier.height(VividSpace.xxs))
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(VividSpace.xs)) {
+                    com.vivid.app.presentation.feed.TextPostStyles.styles.forEachIndexed { index, style ->
+                        item {
+                            FilterChip(
+                                selected = textStyleIndex == index,
+                                onClick = { textStyleIndex = index },
+                                label = { Text(style.label) }
+                            )
+                        }
+                    }
+                }
+                Spacer(Modifier.height(VividSpace.s))
+            }
+
+            // Botones Galería / Cámara / Texto — Material You 3
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(VividSpace.s)
@@ -414,6 +506,24 @@ fun CreatePostScreen(
                     Icon(Icons.Default.PhotoCamera, contentDescription = null)
                     Spacer(Modifier.width(VividSpace.xs))
                     Text("Cámara")
+                }
+                FilledTonalButton(
+                    enabled = !isUploading && !draftBusy,
+                    onClick = {
+                        textOnly = !textOnly
+                        if (textOnly) selectedImageUri = null
+                    },
+                    modifier = Modifier.weight(1f),
+                    shape = VividExpressiveShapes.SecondaryButton,
+                    colors = if (textOnly) {
+                        ButtonDefaults.filledTonalButtonColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
+                    } else {
+                        ButtonDefaults.filledTonalButtonColors()
+                    }
+                ) {
+                    Icon(Icons.Default.TextFields, contentDescription = null)
+                    Spacer(Modifier.width(VividSpace.xs))
+                    Text("Texto")
                 }
             }
 
@@ -543,6 +653,49 @@ fun CreatePostScreen(
                 supportingText = { Text(stringResource(R.string.post_alt_hint)) }, maxLines = 4)
             Spacer(Modifier.height(VividSpace.s))
 
+            // ── Encuesta opcional (2 opciones, voto en pollVotes) ──
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    "Encuesta",
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                    modifier = Modifier.weight(1f)
+                )
+                Switch(checked = pollEnabled, onCheckedChange = { pollEnabled = it })
+            }
+            if (pollEnabled) {
+                Spacer(Modifier.height(VividSpace.xs))
+                OutlinedTextField(
+                    value = pollQuestion,
+                    onValueChange = { pollQuestion = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text("Pregunta") },
+                    singleLine = true,
+                    enabled = !isUploading && !draftBusy
+                )
+                Spacer(Modifier.height(VividSpace.xs))
+                OutlinedTextField(
+                    value = pollOptionA,
+                    onValueChange = { pollOptionA = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text("Opción 1") },
+                    singleLine = true,
+                    enabled = !isUploading && !draftBusy
+                )
+                Spacer(Modifier.height(VividSpace.xs))
+                OutlinedTextField(
+                    value = pollOptionB,
+                    onValueChange = { pollOptionB = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text("Opción 2") },
+                    singleLine = true,
+                    enabled = !isUploading && !draftBusy
+                )
+                Spacer(Modifier.height(VividSpace.s))
+            }
+
             val extractedTags = remember(caption) { Hashtags.extract(caption) }
             if (extractedTags.isNotEmpty()) {
                 Spacer(Modifier.height(VividSpace.s))
@@ -612,22 +765,67 @@ fun CreatePostScreen(
             // Botón Publicar — Material You 3 con progreso
             Button(
                 onClick = {
-                    if (selectedContentType == CreateContentType.POST && selectedImageUri != null) {
-                        isUploading = true
-                        errorMessage = null
-                        uploadProgress = "Comprimiendo..."
-                        viewModel.publishPost(
-                            context = context,
-                            imageUri = selectedImageUri!!,
-                            caption = caption,
-                            musicTrack = selectedTrack,
-                            musicUri = selectedMusicUri,
-                            visibility = audience,
-                            altText = altText
-                        )
+                    val pollQ = if (pollEnabled) pollQuestion.trim() else ""
+                    val pollA = if (pollEnabled) pollOptionA.trim() else ""
+                    val pollB = if (pollEnabled) pollOptionB.trim() else ""
+                    val validPoll = pollQ.isEmpty() || (pollA.isNotEmpty() && pollB.isNotEmpty())
+                    when {
+                        selectedContentType == CreateContentType.POST && textOnly && caption.isNotBlank() && validPoll -> {
+                            isUploading = true
+                            errorMessage = null
+                            uploadProgress = "Publicando..."
+                            viewModel.publishTextPost(
+                                context = context,
+                                text = caption,
+                                visibility = audience,
+                                textStyleId = com.vivid.app.presentation.feed.TextPostStyles.styles[textStyleIndex].id,
+                                pollQuestion = pollQ,
+                                pollOptionA = pollA,
+                                pollOptionB = pollB
+                            )
+                        }
+                        selectedContentType == CreateContentType.POST && selectedImageUri != null && validPoll -> {
+                            isUploading = true
+                            errorMessage = null
+                            uploadProgress = "Comprimiendo..."
+                            val sourceUri = selectedImageUri!!
+                            if (cropRatio != null || photoFilter != PhotoFilterPreset.NONE) {
+                                publishScope.launch {
+                                    val processed = withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                        processPickedPhoto(context, sourceUri, cropRatio, photoFilter)
+                                    }
+                                    viewModel.publishPost(
+                                        context = context,
+                                        imageUri = processed,
+                                        caption = caption,
+                                        musicTrack = selectedTrack,
+                                        musicUri = selectedMusicUri,
+                                        visibility = audience,
+                                        altText = altText,
+                                        pollQuestion = pollQ,
+                                        pollOptionA = pollA,
+                                        pollOptionB = pollB
+                                    )
+                                }
+                            } else {
+                                viewModel.publishPost(
+                                    context = context,
+                                    imageUri = sourceUri,
+                                    caption = caption,
+                                    musicTrack = selectedTrack,
+                                    musicUri = selectedMusicUri,
+                                    visibility = audience,
+                                    altText = altText,
+                                    pollQuestion = pollQ,
+                                    pollOptionA = pollA,
+                                    pollOptionB = pollB
+                                )
+                            }
+                        }
                     }
                 },
-                enabled = !isUploading && !draftBusy && selectedImageUri != null,
+                enabled = !isUploading && !draftBusy &&
+                    ((selectedImageUri != null) || (textOnly && caption.isNotBlank())),
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(56.dp),
@@ -737,5 +935,120 @@ fun CreatePostScreen(
                 pendingTrimTrack = null
             }
         )
+    }
+}
+
+/** Presets de filtro para la foto elegida (preview en vivo + quemado al publicar). */
+private enum class PhotoFilterPreset(val label: String) {
+    NONE("Original"),
+    VIVID("Vívido"),
+    WARM("Cálido"),
+    COOL("Frío"),
+    MONO("Mono");
+
+    fun androidMatrix(): android.graphics.ColorMatrix? = when (this) {
+        NONE -> null
+        VIVID -> android.graphics.ColorMatrix(floatArrayOf(
+            1.35f, 0f, 0f, 0f, -12f,
+            0f, 1.35f, 0f, 0f, -12f,
+            0f, 0f, 1.35f, 0f, -12f,
+            0f, 0f, 0f, 1f, 0f
+        ))
+        WARM -> android.graphics.ColorMatrix(floatArrayOf(
+            1.12f, 0f, 0f, 0f, 8f,
+            0f, 1.0f, 0f, 0f, 0f,
+            0f, 0f, 0.88f, 0f, -8f,
+            0f, 0f, 0f, 1f, 0f
+        ))
+        COOL -> android.graphics.ColorMatrix(floatArrayOf(
+            0.90f, 0f, 0f, 0f, -6f,
+            0f, 1.0f, 0f, 0f, 4f,
+            0f, 0f, 1.14f, 0f, 14f,
+            0f, 0f, 0f, 1f, 0f
+        ))
+        MONO -> android.graphics.ColorMatrix().apply { setSaturation(0f) }
+    }
+
+    fun previewColorFilter(): androidx.compose.ui.graphics.ColorFilter? =
+        androidMatrix()?.let { androidMatrix ->
+            androidx.compose.ui.graphics.ColorFilter.colorMatrix(
+                androidx.compose.ui.graphics.ColorMatrix(androidMatrix.array)
+            )
+        }
+}
+
+@Composable
+private fun TextPostPreviewContent(text: String, styleIndex: Int, modifier: Modifier = Modifier) {
+    val style = com.vivid.app.presentation.feed.TextPostStyles.styles[styleIndex.coerceIn(0, com.vivid.app.presentation.feed.TextPostStyles.styles.lastIndex)]
+    Box(
+        modifier = modifier.background(androidx.compose.ui.graphics.Brush.linearGradient(style.colors)),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = text.ifBlank { "Escribe tu texto…" },
+            style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
+            color = androidx.compose.ui.graphics.Color.White,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.padding(VividSpace.l)
+        )
+    }
+}
+
+/** Recorte centrado + filtro sobre la foto elegida; devuelve Uri del JPEG procesado (o la original si algo falla). */
+private fun processPickedPhoto(
+    context: android.content.Context,
+    uri: Uri,
+    cropRatio: Float?,
+    filter: PhotoFilterPreset
+): Uri {
+    return try {
+        val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        context.contentResolver.openInputStream(uri)?.use { input ->
+            android.graphics.BitmapFactory.decodeStream(input, null, bounds)
+        }
+        var sample = 1
+        while (maxOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= 2048) sample *= 2
+        val decodeOptions = android.graphics.BitmapFactory.Options().apply { inSampleSize = sample }
+        var bitmap = context.contentResolver.openInputStream(uri)?.use { input ->
+            android.graphics.BitmapFactory.decodeStream(input, null, decodeOptions)
+        } ?: return uri
+
+        if (cropRatio != null && cropRatio > 0f) {
+            val currentRatio = bitmap.width.toFloat() / bitmap.height.coerceAtLeast(1)
+            val cropped = if (currentRatio > cropRatio) {
+                val newWidth = (bitmap.height * cropRatio).toInt().coerceIn(1, bitmap.width)
+                val x = (bitmap.width - newWidth) / 2
+                android.graphics.Bitmap.createBitmap(bitmap, x, 0, newWidth, bitmap.height)
+            } else {
+                val newHeight = (bitmap.width / cropRatio).toInt().coerceIn(1, bitmap.height)
+                val y = (bitmap.height - newHeight) / 2
+                android.graphics.Bitmap.createBitmap(bitmap, 0, y, bitmap.width, newHeight)
+            }
+            if (cropped !== bitmap) {
+                bitmap.recycle()
+                bitmap = cropped
+            }
+        }
+
+        val matrix = filter.androidMatrix()
+        if (matrix != null) {
+            val filtered = android.graphics.Bitmap.createBitmap(
+                bitmap.width, bitmap.height, android.graphics.Bitmap.Config.ARGB_8888
+            )
+            val canvas = android.graphics.Canvas(filtered)
+            val paint = android.graphics.Paint().apply { colorFilter = android.graphics.ColorMatrixColorFilter(matrix) }
+            canvas.drawBitmap(bitmap, 0f, 0f, paint)
+            bitmap.recycle()
+            bitmap = filtered
+        }
+
+        val outFile = java.io.File(context.cacheDir, "post_crop_${System.currentTimeMillis()}.jpg")
+        outFile.outputStream().use { out ->
+            bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG, 90, out)
+        }
+        bitmap.recycle()
+        Uri.fromFile(outFile)
+    } catch (_: Exception) {
+        uri
     }
 }

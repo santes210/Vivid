@@ -43,7 +43,9 @@ import com.vivid.app.util.MediaSaver
 import com.vivid.app.util.SettingsManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
+import androidx.compose.ui.text.style.TextAlign
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -233,7 +235,10 @@ fun PostImage(
     useDefaultHeight: Boolean = true,
     storageKey: String = "",
     onUrlExpired: () -> Unit = {},
-    altText: String = ""
+    altText: String = "",
+    isTextPost: Boolean = false,
+    textStyle: String = "",
+    caption: String = ""
 ) {
     val containerModifier = if (useDefaultHeight) modifier.fillMaxWidth().heightIn(max = 500.dp) else modifier.fillMaxSize()
 
@@ -242,6 +247,23 @@ fun PostImage(
         contentAlignment = Alignment.Center
     ) {
         when {
+            // Case 0: post de solo texto (degradado expresivo + caption grande)
+            isTextPost -> {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(com.vivid.app.presentation.feed.TextPostStyles.brush(textStyle)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = caption,
+                        style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
+                        color = androidx.compose.ui.graphics.Color.White,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.padding(VividSpace.l)
+                    )
+                }
+            }
             // Case 1: Base64 image (fallback when B2 fails)
             imageBase64.isNotBlank() -> {
                 var bitmap by remember(imageBase64) { mutableStateOf<Bitmap?>(null) }
@@ -356,6 +378,91 @@ fun PostImage(
                         style = MaterialTheme.typography.titleMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Encuesta de un post: votos en `posts/{id}/pollVotes/{uid}` (reglas: leer
+ * si puedes ver el post, votar solo tu documento con choice 0/1).
+ */
+@Composable
+private fun PostPollCard(post: PostData, currentUserId: String) {
+    val db = remember { com.google.firebase.firestore.FirebaseFirestore.getInstance() }
+    val scope = rememberCoroutineScope()
+    var votesA by remember(post.id) { mutableIntStateOf(0) }
+    var votesB by remember(post.id) { mutableIntStateOf(0) }
+    var myChoice by remember(post.id) { mutableStateOf(-1) }
+
+    DisposableEffect(post.id, currentUserId) {
+        val registration = db.collection("posts").document(post.id)
+            .collection("pollVotes")
+            .addSnapshotListener { snap, error ->
+                if (error != null || snap == null) return@addSnapshotListener
+                var totalA = 0
+                var totalB = 0
+                var mine = -1
+                for (doc in snap.documents) {
+                    val choice = (doc.getLong("choice") ?: 0L).toInt()
+                    if (choice == 0) totalA++ else if (choice == 1) totalB++
+                    if (doc.id == currentUserId) mine = choice
+                }
+                votesA = totalA
+                votesB = totalB
+                myChoice = mine
+            }
+        onDispose { registration.remove() }
+    }
+
+    Column(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = VividSpace.s, vertical = VividSpace.xs),
+        verticalArrangement = Arrangement.spacedBy(VividSpace.xs)
+    ) {
+        Text(
+            post.pollQuestion,
+            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
+        )
+        listOf(post.pollOptionA to 0, post.pollOptionB to 1).forEach { (label, choice) ->
+            val votes = if (choice == 0) votesA else votesB
+            val total = votesA + votesB
+            val selected = myChoice == choice
+            Surface(
+                shape = VividExpressiveShapes.MediumCard,
+                color = if (selected) MaterialTheme.colorScheme.primaryContainer
+                else MaterialTheme.colorScheme.surfaceContainer,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(enabled = currentUserId.isNotBlank()) {
+                        scope.launch {
+                            runCatching {
+                                db.collection("posts").document(post.id)
+                                    .collection("pollVotes").document(currentUserId)
+                                    .set(
+                                        mapOf(
+                                            "choice" to choice.toLong(),
+                                            "createdAt" to com.google.firebase.firestore.FieldValue.serverTimestamp()
+                                        ),
+                                        com.google.firebase.firestore.SetOptions.merge()
+                                    ).await()
+                            }
+                        }
+                    }
+            ) {
+                Row(
+                    modifier = Modifier.padding(VividSpace.s),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(label, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                    if (total > 0) {
+                        Text(
+                            "${(votes * 100 + total / 2) / total}%",
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                            color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer
+                            else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
             }
         }
@@ -513,9 +620,16 @@ internal fun PostCard(
                     username = post.username,
                     altText = post.altText,
                     storageKey = post.storageKey,
-                    onUrlExpired = { onImageUrlExpired(post) }
+                    onUrlExpired = { onImageUrlExpired(post) },
+                    isTextPost = post.isTextPost,
+                    textStyle = post.textStyle,
+                    caption = post.caption
                 )
             }
+        }
+
+        if (post.pollQuestion.isNotBlank()) {
+            PostPollCard(post = post, currentUserId = currentUserId)
         }
 
         if (post.isVideo) {

@@ -259,6 +259,18 @@ service cloud.firestore {
           && request.resource.data.userId == request.auth.uid;
         allow delete: if isUser(userId);
       }
+
+      // Encuesta del post: un voto por usuario ({choice, createdAt}).
+      match /pollVotes/{voterId} {
+        allow read: if canReadPost(postId);
+        allow create, update: if canReadPost(postId)
+          && isUser(voterId)
+          && request.resource.data.keys().hasOnly(['choice', 'createdAt'])
+          && request.resource.data.choice is int
+          && request.resource.data.choice in [0, 1]
+          && request.resource.data.createdAt == request.time;
+        allow delete: if isUser(voterId);
+      }
     }
 
     // ─────────────────────────────────────────────────

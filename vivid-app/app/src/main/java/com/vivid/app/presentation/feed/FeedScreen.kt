@@ -428,6 +428,7 @@ private fun FeedContent(
                             visibility = visibility,
                             archived = data["archived"] as? Boolean ?: false,
                             isTextPost = data["postType"] == "text",
+        textStyle = data["textStyle"] as? String ?: "",
                             pollQuestion = data["pollQuestion"] as? String ?: "",
                             pollOptionA = data["pollOptionA"] as? String ?: "",
                             pollOptionB = data["pollOptionB"] as? String ?: ""
@@ -983,6 +984,7 @@ internal suspend fun mapPostDoc(
         visibility = paginationVisibility,
         archived = data["archived"] as? Boolean ?: false,
         isTextPost = data["postType"] == "text",
+        textStyle = data["textStyle"] as? String ?: "",
         pollQuestion = data["pollQuestion"] as? String ?: "",
         pollOptionA = data["pollOptionA"] as? String ?: "",
         pollOptionB = data["pollOptionB"] as? String ?: "",
