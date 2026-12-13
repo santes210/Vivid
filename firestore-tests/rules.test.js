@@ -869,3 +869,34 @@ describe("chats: mensajes de un solo uso", () => {
     await assertFails(bob.doc("chats/ab/messages/n1").delete());
   });
 });
+
+describe("scheduledPosts (multidispositivo)", () => {
+  test("solo el autor lee/borra/crea los suyos; campos extra fuera", async () => {
+    await seedUser("alice");
+    await seedUser("bob");
+    const alice = env.authenticatedContext("alice").firestore();
+    const bob = env.authenticatedContext("bob").firestore();
+    const draft = {
+      authorUid: "alice", publishAt: 9999999999999, kind: "text", caption: "hola",
+      textStyleId: "sunset", visibility: "public", altText: "",
+      pollQuestion: "", pollOptionA: "", pollOptionB: "",
+      username: "alice", isPrivate: false, captionFold: "hola",
+      hashtags: [], imageUrl: "", storageKey: ""
+    };
+    await assertSucceeds(alice.doc("scheduledPosts/s1").set(draft));
+    await assertSucceeds(alice.doc("scheduledPosts/s1").get());
+    // Bob no puede leerlo ni borrarlo.
+    await assertFails(bob.doc("scheduledPosts/s1").get());
+    await assertFails(bob.doc("scheduledPosts/s1").delete());
+    // Bob no puede crear un borrador a nombre de alice.
+    await assertFails(bob.doc("scheduledPosts/s2").set(draft));
+    // Campo fuera de la whitelist → no.
+    await assertFails(alice.doc("scheduledPosts/s3").set({ ...draft, imagePath: "/local/path.jpg" }));
+    // Consulta del autor (whereEqualTo authorUid) permitida.
+    const snap = await assertSucceeds(
+      alice.collection("scheduledPosts").where("authorUid", "==", "alice").get()
+    );
+    assert.equal(snap.size, 1);
+    await assertSucceeds(alice.doc("scheduledPosts/s1").delete());
+  });
+});

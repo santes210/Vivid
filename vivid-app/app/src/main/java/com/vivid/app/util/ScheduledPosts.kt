@@ -58,7 +58,16 @@ data class ScheduledPostDraft(
     val pollQuestion: String = "",
     val pollOptionA: String = "",
     val pollOptionB: String = "",
-    val imagePath: String = ""
+    val imagePath: String = "",
+    // Multidispositivo: copia en Firestore (scheduledPosts/{id}) publicada
+    // por el cron del Worker aunque este teléfono esté apagado.
+    val username: String = "",
+    val isPrivate: Boolean = false,
+    val captionFold: String = "",
+    val hashtagsJoined: String = "",
+    val serverImageUrl: String = "",
+    val serverStorageKey: String = "",
+    val serverSynced: Boolean = false
 ) {
     fun toJson(): JSONObject = JSONObject().apply {
         put("id", id); put("publishAt", publishAt); put("authorUid", authorUid)
@@ -66,6 +75,9 @@ data class ScheduledPostDraft(
         put("visibility", visibility); put("altText", altText)
         put("pollQuestion", pollQuestion); put("pollOptionA", pollOptionA); put("pollOptionB", pollOptionB)
         put("imagePath", imagePath)
+        put("username", username); put("isPrivate", isPrivate); put("captionFold", captionFold)
+        put("hashtagsJoined", hashtagsJoined); put("serverImageUrl", serverImageUrl)
+        put("serverStorageKey", serverStorageKey); put("serverSynced", serverSynced)
     }
 
     companion object {
@@ -81,7 +93,14 @@ data class ScheduledPostDraft(
             pollQuestion = obj.optString("pollQuestion"),
             pollOptionA = obj.optString("pollOptionA"),
             pollOptionB = obj.optString("pollOptionB"),
-            imagePath = obj.optString("imagePath")
+            imagePath = obj.optString("imagePath"),
+            username = obj.optString("username"),
+            isPrivate = obj.optBoolean("isPrivate", false),
+            captionFold = obj.optString("captionFold"),
+            hashtagsJoined = obj.optString("hashtagsJoined"),
+            serverImageUrl = obj.optString("serverImageUrl"),
+            serverStorageKey = obj.optString("serverStorageKey"),
+            serverSynced = obj.optBoolean("serverSynced", false)
         )
     }
 }
@@ -124,13 +143,89 @@ object ScheduledPostStore {
     }
 }
 
+object ScheduledPostServer {
+    private fun toMap(draft: ScheduledPostDraft): Map<String, Any> = mapOf(
+        "authorUid" to draft.authorUid,
+        "publishAt" to draft.publishAt,
+        "kind" to draft.kind,
+        "caption" to draft.caption,
+        "textStyleId" to draft.textStyleId,
+        "visibility" to draft.visibility,
+        "altText" to draft.altText,
+        "pollQuestion" to draft.pollQuestion,
+        "pollOptionA" to draft.pollOptionA,
+        "pollOptionB" to draft.pollOptionB,
+        "username" to draft.username.ifBlank { "usuario" },
+        "isPrivate" to draft.isPrivate,
+        "captionFold" to draft.captionFold.ifBlank { draft.caption },
+        "hashtags" to draft.hashtagsJoined.split(",").map { it.trim() }.filter { it.isNotBlank() },
+        "imageUrl" to draft.serverImageUrl,
+        "storageKey" to draft.serverStorageKey
+    )
+
+    suspend fun upsert(draft: ScheduledPostDraft) {
+        FirebaseFirestore.getInstance()
+            .collection("scheduledPosts").document(draft.id)
+            .set(toMap(draft)).await()
+    }
+
+    suspend fun deleteNow(id: String) {
+        FirebaseFirestore.getInstance()
+            .collection("scheduledPosts").document(id)
+            .delete().await()
+    }
+
+    fun deleteAsync(id: String) {
+        runCatching {
+            FirebaseFirestore.getInstance()
+                .collection("scheduledPosts").document(id).delete()
+        }
+    }
+
+    suspend fun fetchMine(uid: String): List<ScheduledPostDraft> {
+        if (uid.isBlank()) return emptyList()
+        val docs = FirebaseFirestore.getInstance()
+            .collection("scheduledPosts")
+            .whereEqualTo("authorUid", uid)
+            .get().await().documents
+        return docs.map { doc ->
+            ScheduledPostDraft(
+                id = doc.id,
+                publishAt = doc.getLong("publishAt") ?: 0L,
+                authorUid = doc.getString("authorUid").orEmpty(),
+                kind = doc.getString("kind") ?: "text",
+                caption = doc.getString("caption").orEmpty(),
+                textStyleId = doc.getString("textStyleId") ?: "sunset",
+                visibility = doc.getString("visibility") ?: "public",
+                altText = doc.getString("altText").orEmpty(),
+                pollQuestion = doc.getString("pollQuestion").orEmpty(),
+                pollOptionA = doc.getString("pollOptionA").orEmpty(),
+                pollOptionB = doc.getString("pollOptionB").orEmpty(),
+                username = doc.getString("username").orEmpty(),
+                isPrivate = doc.getBoolean("isPrivate") ?: false,
+                captionFold = doc.getString("captionFold").orEmpty(),
+                hashtagsJoined = (doc.get("hashtags") as? List<*>)
+                    ?.mapNotNull { it as? String }.orEmpty().joinToString(","),
+                serverImageUrl = doc.getString("imageUrl").orEmpty(),
+                serverStorageKey = doc.getString("storageKey").orEmpty(),
+                serverSynced = true
+            )
+        }.sortedBy { it.publishAt }
+    }
+}
+
 object ScheduledPostScheduler {
-    fun schedule(context: Context, draft: ScheduledPostDraft) {
-        ScheduledPostStore.save(context, draft)
-        enqueue(context, draft)
+    suspend fun schedule(context: Context, draft: ScheduledPostDraft) {
+        // Primero el servidor (multidispositivo); si falla (offline), el
+        // worker local publicará como respaldo y no marcará synced.
+        val synced = runCatching { ScheduledPostServer.upsert(draft) }.isSuccess
+        val toSave = draft.copy(serverSynced = synced)
+        ScheduledPostStore.save(context, toSave)
+        enqueue(context, toSave)
     }
 
     fun cancel(context: Context, id: String) {
+        ScheduledPostServer.deleteAsync(id)
         val draft = ScheduledPostStore.get(context, id)
         ScheduledPostStore.remove(context, id)
         draft?.imagePath?.takeIf { it.isNotBlank() }?.let { runCatching { File(it).delete() } }
@@ -172,8 +267,26 @@ class ScheduledPostWorker(context: Context, params: WorkerParameters) :
         if (user == null || user.uid != draft.authorUid) {
             return if (runAttemptCount < 3) Result.retry() else Result.failure()
         }
+        // Multidispositivo: si el borrador estaba en el servidor y ya no
+        // está, el cron del Worker lo publicó (o se canceló en otro
+        // dispositivo): no duplicar.
+        if (draft.serverSynced) {
+            val stillThere = runCatching {
+                FirebaseFirestore.getInstance()
+                    .collection("scheduledPosts").document(id).get().await().exists()
+            }.getOrDefault(false)
+            if (!stillThere) {
+                ScheduledPostStore.remove(applicationContext, draft.id)
+                draft.imagePath.takeIf { it.isNotBlank() }
+                    ?.let { runCatching { File(it).delete() } }
+                return Result.success()
+            }
+        }
         return try {
             publish(draft)
+            if (draft.serverSynced) {
+                runCatching { ScheduledPostServer.deleteNow(draft.id) }
+            }
             runCatching { notifyPublished(draft) }
             ScheduledPostStore.remove(applicationContext, draft.id)
             draft.imagePath.takeIf { it.isNotBlank() }?.let { runCatching { File(it).delete() } }
@@ -242,14 +355,20 @@ class ScheduledPostWorker(context: Context, params: WorkerParameters) :
         if (draft.kind == "photo") {
             val file = File(draft.imagePath)
             require(file.exists() && file.length() > 0) { "La foto programada ya no existe" }
-            val storageKey = "posts/$uid/$now.jpg"
-            var uploadedUrl = ""
-            runCatching {
-                val storage = dagger.hilt.android.EntryPointAccessors.fromApplication(
-                    applicationContext,
-                    com.vivid.app.di.VividCacheEntryPoint::class.java
-                ).storageProvider()
-                uploadedUrl = storage.uploadFile(file.absolutePath, storageKey)
+            var storageKey = "posts/$uid/$now.jpg"
+            // Si al programar ya se subió (copia del servidor), reutilizarla.
+            var uploadedUrl = draft.serverImageUrl
+            if (uploadedUrl.isNotBlank() && draft.serverStorageKey.isNotBlank()) {
+                storageKey = draft.serverStorageKey
+            } else {
+                uploadedUrl = ""
+                runCatching {
+                    val storage = dagger.hilt.android.EntryPointAccessors.fromApplication(
+                        applicationContext,
+                        com.vivid.app.di.VividCacheEntryPoint::class.java
+                    ).storageProvider()
+                    uploadedUrl = storage.uploadFile(file.absolutePath, storageKey)
+                }
             }
             if (uploadedUrl.isNotBlank()) {
                 data["imageUrl"] = uploadedUrl

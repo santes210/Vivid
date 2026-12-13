@@ -400,6 +400,7 @@ class CreatePostViewModel @Inject constructor(
                 val cleanText = text.trim().take(2000)
                 require(cleanText.isNotEmpty()) { "Escribe el texto del post" }
                 _state.value = CreatePostUiState.SavingMetadata
+                val schedUserDoc = firestore.collection("users").document(user.uid).get().await()
                 com.vivid.app.util.ScheduledPostScheduler.schedule(
                     context,
                     com.vivid.app.util.ScheduledPostDraft(
@@ -411,7 +412,11 @@ class CreatePostViewModel @Inject constructor(
                         visibility = visibility.value,
                         pollQuestion = pollQuestion.trim(),
                         pollOptionA = pollOptionA.trim(),
-                        pollOptionB = pollOptionB.trim()
+                        pollOptionB = pollOptionB.trim(),
+                        username = schedUserDoc.getString("username") ?: user.displayName ?: "usuario",
+                        isPrivate = schedUserDoc.getBoolean("isPrivate") ?: false,
+                        captionFold = TextFold.fold(cleanText),
+                        hashtagsJoined = Hashtags.extract(cleanText).joinToString(",")
                     )
                 )
                 _state.value = CreatePostUiState.Scheduled
@@ -453,6 +458,14 @@ class CreatePostViewModel @Inject constructor(
                     throw IllegalStateException("No se pudo preparar la foto para programar")
                 }
                 _state.value = CreatePostUiState.SavingMetadata
+                // Multidispositivo: subir la foto AHORA para que el cron del
+                // Worker pueda publicar aunque este teléfono esté apagado.
+                // Si la subida falla, queda solo la copia local (respaldo).
+                val serverKey = "posts/${user.uid}/${System.currentTimeMillis()}.jpg"
+                val serverUrl = runCatching {
+                    storage.uploadFile(dest.absolutePath, serverKey)
+                }.getOrDefault("")
+                val schedUserDoc = firestore.collection("users").document(user.uid).get().await()
                 com.vivid.app.util.ScheduledPostScheduler.schedule(
                     context,
                     com.vivid.app.util.ScheduledPostDraft(
@@ -466,7 +479,13 @@ class CreatePostViewModel @Inject constructor(
                         pollQuestion = pollQuestion.trim(),
                         pollOptionA = pollOptionA.trim(),
                         pollOptionB = pollOptionB.trim(),
-                        imagePath = dest.absolutePath
+                        imagePath = dest.absolutePath,
+                        username = schedUserDoc.getString("username") ?: user.displayName ?: "usuario",
+                        isPrivate = schedUserDoc.getBoolean("isPrivate") ?: false,
+                        captionFold = TextFold.fold(caption),
+                        hashtagsJoined = Hashtags.extract(caption).joinToString(","),
+                        serverImageUrl = serverUrl,
+                        serverStorageKey = if (serverUrl.isNotBlank()) serverKey else ""
                     )
                 )
                 _state.value = CreatePostUiState.Scheduled

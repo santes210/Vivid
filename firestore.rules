@@ -597,5 +597,18 @@ service cloud.firestore {
   }
 }
 
+    // ── Publicaciones programadas (multidispositivo; el Worker publica con SA) ──
+    match /scheduledPosts/{scheduledId} {
+      allow read, delete: if signedIn() && resource.data.authorUid == request.auth.uid;
+      allow create, update: if signedIn()
+        && request.resource.data.authorUid == request.auth.uid
+        && request.resource.data.publishAt is int
+        && request.resource.data.keys().hasOnly([
+          'authorUid', 'publishAt', 'kind', 'caption', 'textStyleId', 'visibility',
+          'altText', 'pollQuestion', 'pollOptionA', 'pollOptionB', 'username',
+          'isPrivate', 'captionFold', 'hashtags', 'imageUrl', 'storageKey'
+        ]);
+    }
+
   }
 }

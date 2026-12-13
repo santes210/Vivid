@@ -117,7 +117,17 @@ fun CreatePostScreen(
     val context = LocalContext.current
     val msgScheduledEdit = stringResource(R.string.scheduled_edit_toast)
     LaunchedEffect(scheduledRefreshKey) {
-        scheduledItems = com.vivid.app.util.ScheduledPostStore.load(context)
+        // Multidispositivo: fusiona borradores locales con los del servidor
+        // (los del servidor ganan: reflejan.cancelaciones en otros equipos).
+        val localItems = com.vivid.app.util.ScheduledPostStore.load(context)
+        val serverItems = runCatching {
+            val uid = com.google.firebase.auth.FirebaseAuth.getInstance().currentUser?.uid.orEmpty()
+            if (uid.isBlank()) emptyList()
+            else com.vivid.app.util.ScheduledPostServer.fetchMine(uid)
+        }.getOrDefault(emptyList())
+        scheduledItems = (serverItems + localItems.filter { local ->
+            serverItems.none { it.id == local.id }
+        }).sortedBy { it.publishAt }
     }
     val publishInteraction = remember { MutableInteractionSource() }
     val currentBackStackEntry by navController.currentBackStackEntryAsState()
@@ -1031,6 +1041,26 @@ fun CreatePostScreen(
                                     }
                                     selectedImageUri = Uri.fromFile(copyFile)
                                     textOnly = false
+                                } else if (item.kind == "photo" && item.serverImageUrl.isNotBlank()) {
+                                    // Borrador de otro dispositivo: descargar la foto.
+                                    textOnly = false
+                                    publishScope.launch {
+                                        val downloaded = withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                            runCatching {
+                                                val target = java.io.File(
+                                                    context.cacheDir,
+                                                    "scheduled_edit_${System.currentTimeMillis()}.jpg"
+                                                )
+                                                java.net.URL(item.serverImageUrl).openStream().use { input ->
+                                                    target.outputStream().use { output -> input.copyTo(output) }
+                                                }
+                                                target
+                                            }.getOrNull()
+                                        }
+                                        if (downloaded != null && downloaded.exists()) {
+                                            selectedImageUri = Uri.fromFile(downloaded)
+                                        }
+                                    }
                                 } else {
                                     textOnly = true
                                     textStyleIndex = com.vivid.app.presentation.feed.TextPostStyles.styles
