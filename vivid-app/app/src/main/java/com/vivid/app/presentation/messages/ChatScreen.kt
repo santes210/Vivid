@@ -17,6 +17,8 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -127,6 +129,18 @@ fun ChatScreen(
         showStickerSheet = false
     }
     var messageTtlSec by remember(chatId) { mutableLongStateOf(0L) }
+    // Gestión de grupos (solo visible si chatId empieza por group_).
+    var showRenameGroup by remember { mutableStateOf(false) }
+    var renameGroupInput by remember { mutableStateOf("") }
+    var showMembersDialog by remember { mutableStateOf(false) }
+    var showLeaveGroupDialog by remember { mutableStateOf(false) }
+    var showAddMemberDialog by remember { mutableStateOf(false) }
+    var addMemberCandidates by remember { mutableStateOf<List<Triple<String, String, String>>>(emptyList()) }
+    var addMemberSelected by remember { mutableStateOf<String?>(null) }
+    var groupParticipants by remember(chatId) { mutableStateOf<List<String>>(emptyList()) }
+    var groupParticipantNames by remember(chatId) { mutableStateOf<Map<String, String>>(emptyMap()) }
+    var groupParticipantAvatars by remember(chatId) { mutableStateOf<Map<String, String>>(emptyMap()) }
+    var groupCreatedBy by remember(chatId) { mutableStateOf("") }
     var pinnedMessageId by remember(chatId) { mutableStateOf<String?>(null) }
     DisposableEffect(chatId) {
         val registration = com.google.firebase.firestore.FirebaseFirestore.getInstance()
@@ -136,6 +150,19 @@ fun ChatScreen(
                     pinnedMessageId = snap.getString("pinnedMessageId")
                     messageTtlSec = snap.getLong("messageTtlSec") ?: 0L
                     groupParticipantCount = (snap.get("participants") as? List<*>)?.size ?: 0
+                    groupParticipants = (snap.get("participants") as? List<*>)
+                        ?.mapNotNull { it as? String }.orEmpty()
+                    groupParticipantNames = (snap.get("participantNames") as? Map<*, *>).orEmpty()
+                        .mapNotNull { (k, v) ->
+                            val ks = k as? String; val vs = v as? String
+                            if (ks != null && vs != null) ks to vs else null
+                        }.toMap()
+                    groupParticipantAvatars = (snap.get("participantAvatars") as? Map<*, *>).orEmpty()
+                        .mapNotNull { (k, v) ->
+                            val ks = k as? String; val vs = v as? String
+                            if (ks != null && vs != null) ks to vs else null
+                        }.toMap()
+                    groupCreatedBy = snap.getString("createdBy").orEmpty()
                 }
             }
         onDispose { registration.remove() }
@@ -185,6 +212,28 @@ fun ChatScreen(
                 .await()
                 .getString("avatarUrl")
         }.getOrNull().orEmpty()
+    }
+
+    // Candidatos a añadir al grupo: a quienes sigo y aún no están dentro.
+    LaunchedEffect(showAddMemberDialog, currentUserId) {
+        if (showAddMemberDialog && currentUserId.isNotBlank()) {
+            val memberIds = runCatching {
+                FirebaseFirestore.getInstance()
+                    .collection("users").document(currentUserId)
+                    .collection("following").get().await().documents.map { it.id }
+            }.getOrDefault(emptyList())
+            addMemberCandidates = memberIds.filter { it !in groupParticipants }.mapNotNull { memberId ->
+                val userDoc = runCatching {
+                    FirebaseFirestore.getInstance()
+                        .collection("users").document(memberId).get().await()
+                }.getOrNull() ?: return@mapNotNull null
+                Triple(
+                    memberId,
+                    userDoc.getString("username").orEmpty(),
+                    userDoc.getString("displayName").orEmpty()
+                )
+            }
+        }
     }
 
     LaunchedEffect(userMessage) {
@@ -311,6 +360,44 @@ fun ChatScreen(
                                 },
                                 leadingIcon = { Icon(Icons.Default.Schedule, null) }
                             )
+                            if (chatId.startsWith("group_")) {
+                                DropdownMenuItem(
+                                    text = { Text("Renombrar grupo") },
+                                    onClick = {
+                                        showMenu = false
+                                        renameGroupInput = otherUserName
+                                        showRenameGroup = true
+                                    },
+                                    leadingIcon = { Icon(Icons.Default.Edit, null) }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Miembros (${groupParticipants.size})") },
+                                    onClick = {
+                                        showMenu = false
+                                        showMembersDialog = true
+                                    },
+                                    leadingIcon = { Icon(Icons.Default.Group, null) }
+                                )
+                                DropdownMenuItem(
+                                    text = {
+                                        Text(
+                                            "Salir del grupo",
+                                            color = MaterialTheme.colorScheme.error
+                                        )
+                                    },
+                                    onClick = {
+                                        showMenu = false
+                                        showLeaveGroupDialog = true
+                                    },
+                                    leadingIcon = {
+                                        Icon(
+                                            Icons.Default.Logout,
+                                            null,
+                                            tint = MaterialTheme.colorScheme.error
+                                        )
+                                    }
+                                )
+                            }
                         }
                     }
                 },
@@ -898,6 +985,183 @@ fun ChatScreen(
                 )
             }
         }
+    }
+
+    if (showRenameGroup) {
+        AlertDialog(
+            onDismissRequest = { showRenameGroup = false },
+            title = { Text("Renombrar grupo") },
+            text = {
+                OutlinedTextField(
+                    value = renameGroupInput,
+                    onValueChange = { renameGroupInput = it.take(60) },
+                    label = { Text("Nombre del grupo") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            },
+            confirmButton = {
+                Button(
+                    enabled = renameGroupInput.isNotBlank(),
+                    onClick = {
+                        viewModel.renameGroup(chatId, renameGroupInput.trim())
+                        showRenameGroup = false
+                    }
+                ) { Text("Guardar") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showRenameGroup = false }) {
+                    Text(stringResource(R.string.action_cancel))
+                }
+            }
+        )
+    }
+
+    if (showMembersDialog) {
+        val isCreator = groupCreatedBy.isNotBlank() && groupCreatedBy == currentUserId
+        AlertDialog(
+            onDismissRequest = { showMembersDialog = false },
+            title = { Text("Miembros (${groupParticipants.size})") },
+            text = {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 420.dp)
+                        .verticalScroll(rememberScrollState())
+                ) {
+                    groupParticipants.forEach { memberId ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(vertical = VividSpace.xxs),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            UserAvatar(
+                                imageUrl = groupParticipantAvatars[memberId].orEmpty(),
+                                name = groupParticipantNames[memberId].orEmpty().ifBlank { "Usuario" },
+                                userId = memberId,
+                                size = 40.dp
+                            )
+                            Spacer(Modifier.width(VividSpace.xs))
+                            Column(Modifier.weight(1f)) {
+                                val label = buildString {
+                                    append(groupParticipantNames[memberId].orEmpty().ifBlank { "Usuario" })
+                                    if (memberId == currentUserId) append(" (tú)")
+                                    if (memberId == groupCreatedBy) append(" · Creador")
+                                }
+                                Text(label, style = MaterialTheme.typography.bodyLarge)
+                            }
+                            if (isCreator && memberId != currentUserId) {
+                                IconButton(onClick = { viewModel.removeGroupMember(chatId, memberId) }) {
+                                    Icon(
+                                        Icons.Default.PersonRemove,
+                                        contentDescription = "Expulsar del grupo",
+                                        tint = MaterialTheme.colorScheme.error
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    if (isCreator) {
+                        Spacer(Modifier.height(VividSpace.xs))
+                        FilledTonalButton(
+                            onClick = {
+                                showMembersDialog = false
+                                addMemberSelected = null
+                                showAddMemberDialog = true
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Icon(Icons.Default.PersonAdd, contentDescription = null)
+                            Spacer(Modifier.width(VividSpace.xxs))
+                            Text("Añadir miembro")
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showMembersDialog = false }) {
+                    Text(stringResource(R.string.action_close))
+                }
+            }
+        )
+    }
+
+    if (showAddMemberDialog) {
+        AlertDialog(
+            onDismissRequest = { showAddMemberDialog = false },
+            title = { Text("Añadir miembro") },
+            text = {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 360.dp)
+                        .verticalScroll(rememberScrollState())
+                ) {
+                    if (addMemberCandidates.isEmpty()) {
+                        Text(
+                            "No sigues a nadie que no esté ya en el grupo.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    addMemberCandidates.forEach { (memberId, username, displayName) ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(VividExpressiveShapes.SmallCard)
+                                .clickable { addMemberSelected = memberId }
+                                .padding(vertical = VividSpace.xxs),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            RadioButton(
+                                selected = addMemberSelected == memberId,
+                                onClick = { addMemberSelected = memberId }
+                            )
+                            Column {
+                                Text(displayName.ifBlank { username }, style = MaterialTheme.typography.bodyLarge)
+                                Text("@$username", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    enabled = addMemberSelected != null,
+                    onClick = {
+                        addMemberSelected?.let { viewModel.addGroupMember(chatId, it) }
+                        showAddMemberDialog = false
+                    }
+                ) { Text("Añadir") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showAddMemberDialog = false }) {
+                    Text(stringResource(R.string.action_cancel))
+                }
+            }
+        )
+    }
+
+    if (showLeaveGroupDialog) {
+        VividAlertDialog(
+            onDismissRequest = { showLeaveGroupDialog = false },
+            title = { Text("Salir del grupo", fontWeight = FontWeight.Bold) },
+            text = { Text("Dejarás de recibir mensajes de este grupo y no podrás volver si no te vuelven a añadir.") },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showLeaveGroupDialog = false
+                        viewModel.leaveGroup(chatId) { onBack() }
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
+                ) { Text("Salir") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showLeaveGroupDialog = false }) {
+                    Text(stringResource(R.string.action_cancel))
+                }
+            },
+            tone = VividDialogTone.Destructive
+        )
     }
 
     if (showTtlDialog) {

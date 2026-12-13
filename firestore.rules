@@ -499,10 +499,21 @@ service cloud.firestore {
     && hasValidParticipants(request.resource.data)
     && request.auth.uid in request.resource.data.participants;
 
-  allow update: if isParticipant()
-    && hasValidParticipants(request.resource.data)
-    && request.resource.data.participants.hasOnly(resource.data.participants)
-    && resource.data.participants.hasOnly(request.resource.data.participants);
+  allow update: if isParticipant() && (
+    // Metadata (último mensaje, renombrar, TTL, fijado...): miembros intactos.
+    (hasValidParticipants(request.resource.data)
+      && request.resource.data.participants.hasOnly(resource.data.participants)
+      && resource.data.participants.hasOnly(request.resource.data.participants))
+    // Salir del grupo: solo te quitas a ti mismo (puede quedar 1 inerte).
+    || (request.auth.uid in resource.data.participants
+      && !(request.auth.uid in request.resource.data.participants)
+      && request.resource.data.participants.hasOnly(resource.data.participants)
+      && resource.data.participants.size() - request.resource.data.participants.size() == 1)
+    // El creador añade/quita miembros (él siempre permanece, 2..50 válidos).
+    || (hasValidParticipants(request.resource.data)
+      && resource.data.get('createdBy', '') == request.auth.uid
+      && request.auth.uid in request.resource.data.participants)
+  );
 
   allow delete: if false;
 

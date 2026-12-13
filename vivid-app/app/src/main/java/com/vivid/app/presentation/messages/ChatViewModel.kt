@@ -1113,6 +1113,35 @@ class ChatViewModel @Inject constructor(
         }
     }
 
+    fun renameGroup(chatId: String, name: String) {
+        viewModelScope.launch {
+            runCatching { chatRepository.renameGroup(chatId, name) }
+                .onFailure { showError("No se pudo renombrar el grupo") }
+        }
+    }
+
+    fun leaveGroup(chatId: String, onLeft: () -> Unit = {}) {
+        viewModelScope.launch {
+            runCatching { chatRepository.leaveGroup(chatId) }
+                .onSuccess { onLeft() }
+                .onFailure { showError("No se pudo salir del grupo") }
+        }
+    }
+
+    fun addGroupMember(chatId: String, memberId: String) {
+        viewModelScope.launch {
+            runCatching { chatRepository.addGroupMember(chatId, memberId) }
+                .onFailure { showError("No se pudo añadir al miembro (¿eres el creador?)") }
+        }
+    }
+
+    fun removeGroupMember(chatId: String, memberId: String) {
+        viewModelScope.launch {
+            runCatching { chatRepository.removeGroupMember(chatId, memberId) }
+                .onFailure { showError("No se pudo expulsar al miembro") }
+        }
+    }
+
     /** Activa/desactiva los mensajes temporales de este chat (TTL en segundos). */
     fun setChatTtl(chatId: String, ttlSec: Long) {
         viewModelScope.launch {

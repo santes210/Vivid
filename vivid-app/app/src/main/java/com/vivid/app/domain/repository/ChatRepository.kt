@@ -512,6 +512,50 @@ class ChatRepository @Inject constructor(
         return Triple(participants, snapshot.getLong("messageTtlSec"), senderName)
     }
 
+    /** Renombra un grupo (solo metadata: no toca participantes). */
+    suspend fun renameGroup(chatId: String, name: String) {
+        require(currentUserId.isNotBlank() && name.isNotBlank()) { "Nombre no válido" }
+        firestore.collection("chats").document(chatId)
+            .update("groupName", name.trim().take(60), "updatedAt", System.currentTimeMillis())
+            .await()
+    }
+
+    /** Sales del grupo: te quitas solo a ti de participants (reglas lo permiten). */
+    suspend fun leaveGroup(chatId: String) {
+        require(currentUserId.isNotBlank())
+        firestore.collection("chats").document(chatId)
+            .update(
+                "participants", FieldValue.arrayRemove(currentUserId),
+                "updatedAt", System.currentTimeMillis()
+            ).await()
+    }
+
+    /** El creador añade un miembro (nombre/avatar quedan en los mapas del chat). */
+    suspend fun addGroupMember(chatId: String, memberId: String) {
+        require(currentUserId.isNotBlank() && memberId.isNotBlank())
+        val userDoc = firestore.collection("users").document(memberId).get().await()
+        val displayName = userDoc.getString("displayName")
+            ?: userDoc.getString("username") ?: "Usuario"
+        val avatar = userDoc.getString("avatarUrl") ?: userDoc.getString("userAvatar").orEmpty()
+        val updates = mutableMapOf<String, Any>(
+            "participants" to FieldValue.arrayUnion(memberId),
+            "participantNames.$memberId" to displayName,
+            "updatedAt" to System.currentTimeMillis()
+        )
+        if (avatar.isNotBlank()) updates["participantAvatars.$memberId"] = avatar
+        firestore.collection("chats").document(chatId).update(updates).await()
+    }
+
+    /** El creador expulsa a un miembro. */
+    suspend fun removeGroupMember(chatId: String, memberId: String) {
+        require(currentUserId.isNotBlank() && memberId.isNotBlank() && memberId != currentUserId)
+        firestore.collection("chats").document(chatId)
+            .update(
+                "participants", FieldValue.arrayRemove(memberId),
+                "updatedAt", System.currentTimeMillis()
+            ).await()
+    }
+
     /** Activa/desactiva los mensajes temporales del chat (0 = desactivado). */
     suspend fun setChatTtl(chatId: String, ttlSec: Long) {
         require(currentUserId.isNotBlank() && chatId.isNotBlank())

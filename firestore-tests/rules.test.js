@@ -810,3 +810,43 @@ describe("stories: audiencia close_friends", () => {
     assert.equal(snap.size, 1);
   });
 });
+
+// ── Gestión de grupos: creador añade/expulsa, cualquiera sale, renombrar ──
+describe("chats: gestión de grupos (reglas)", () => {
+  test("el creador añade y expulsa; un no-creador no; salir solo se quita uno mismo", async () => {
+    await seedUser("alice");
+    await seedUser("bob");
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await ctx.firestore().doc("chats/group_mgmt").set({
+        participants: ["alice", "bob", "carol"], createdBy: "alice", groupName: "G"
+      });
+    });
+    const alice = env.authenticatedContext("alice").firestore();
+    const bob = env.authenticatedContext("bob").firestore();
+    const group = (db) => db.doc("chats/group_mgmt");
+
+    // Renombrar (metadata, miembros intactos): cualquier participante.
+    await assertSucceeds(bob.doc("chats/group_mgmt").update({
+      groupName: "Nuevo", participants: ["alice", "bob", "carol"]
+    }));
+    // El creador añade un miembro.
+    await assertSucceeds(group(alice).update({
+      participants: ["alice", "bob", "carol", "dave"]
+    }));
+    // Un no-creador NO puede añadir.
+    await assertFails(group(bob).update({
+      participants: ["alice", "bob", "carol", "dave", "erin"]
+    }));
+    // Bob sale del grupo (se quita solo a sí mismo): quedan 3.
+    await assertSucceeds(group(bob).update({
+      participants: ["alice", "carol", "dave"]
+    }));
+    // El creador expulsa a carol.
+    await assertSucceeds(group(alice).update({
+      participants: ["alice", "dave"]
+    }));
+    // Carol ya no es participante: no puede renombrar.
+    const carol = env.authenticatedContext("carol").firestore();
+    await assertFails(group(carol).update({ groupName: "Hackeado", participants: ["alice", "dave"] }));
+  });
+});
