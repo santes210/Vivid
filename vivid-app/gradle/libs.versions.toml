@@ -33,7 +33,7 @@ coroutines = "1.9.0"
 # KSP 2.3+ usa una versión independiente del compilador Kotlin y soporta
 # AGP 9/KSP2; evita los artefactos KSP1 que ya no son compatibles.
 ksp = "2.3.11"
-hilt = "2.60.1"
+hilt = "2.61"
 datastore = "1.1.1"
 paging = "3.3.5"
 cameraX = "1.5.3"
