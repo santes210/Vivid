@@ -304,7 +304,7 @@ kotlin {
 }
 
 dependencies {
-    implementation("com.google.zxing:core:3.5.3")
+    implementation("com.google.zxing:core:3.5.4")
     // TODO [KMP]: Cuando los repositorios Android migren a las interfaces
     // del módulo shared, descomentar esta línea:
     // implementation(project(":shared"))
