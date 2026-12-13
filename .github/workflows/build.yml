@@ -73,7 +73,7 @@ jobs:
 
       - name: Setup JDK 17
         # v5: v4 está deprecado y GitHub ya lo avisa en cada run.
-        uses: actions/setup-java@v5
+        uses: actions/setup-java@v6
         with:
           java-version: '17'
           distribution: temurin
