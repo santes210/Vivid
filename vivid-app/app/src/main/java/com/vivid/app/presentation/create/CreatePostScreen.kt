@@ -112,6 +112,7 @@ fun CreatePostScreen(
     var showTrimSheet by remember { mutableStateOf(false) }
 
     val context = LocalContext.current
+    val msgScheduledEdit = stringResource(R.string.scheduled_edit_toast)
     LaunchedEffect(scheduledRefreshKey) {
         scheduledItems = com.vivid.app.util.ScheduledPostStore.load(context)
     }
@@ -973,7 +974,7 @@ fun CreatePostScreen(
                                 scheduledRefreshKey++
                                 android.widget.Toast.makeText(
                                     context,
-                                    "Editando programado: ajusta y pulsa Programar",
+                                    msgScheduledEdit,
                                     android.widget.Toast.LENGTH_SHORT
                                 ).show()
                             }) {

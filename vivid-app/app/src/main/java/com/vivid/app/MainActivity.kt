@@ -26,6 +26,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.navigation.compose.rememberNavController
@@ -92,8 +93,8 @@ class MainActivity : ComponentActivity() {
     private fun promptUnlock() {
         val keyguard = getSystemService(KeyguardManager::class.java)
         val intent = keyguard?.createConfirmDeviceCredentialIntent(
-            "Desbloquear Vivid",
-            "Confirma tu huella o PIN para abrir la app"
+            getString(com.vivid.app.R.string.app_lock_title),
+            getString(com.vivid.app.R.string.app_lock_desc)
         )
         // Sin bloqueo del sistema configurado no encerramos al usuario.
         if (intent == null) {
@@ -320,18 +321,18 @@ private fun AppLockScreen(onUnlock: () -> Unit) {
         }
         Spacer(Modifier.height(20.dp))
         Text(
-            "Vivid está bloqueada",
+            stringResource(com.vivid.app.R.string.app_lock_locked),
             style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold)
         )
         Spacer(Modifier.height(8.dp))
         Text(
-            "Confirma tu huella o PIN para continuar.",
+            stringResource(com.vivid.app.R.string.app_lock_locked_sub),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
         Spacer(Modifier.height(24.dp))
         Button(onClick = onUnlock) {
-            Text("Desbloquear")
+            Text(stringResource(com.vivid.app.R.string.app_lock_unlock))
         }
     }
 }

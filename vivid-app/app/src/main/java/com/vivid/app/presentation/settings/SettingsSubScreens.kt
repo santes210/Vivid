@@ -338,6 +338,9 @@ fun PrivacidadSettingsScreen(
     val onShowSnackbar: suspend (String) -> Unit = { snackbarHostState.showSnackbar(it) }
     val context = LocalContext.current
     val msgAccountPrivate = stringResource(com.vivid.app.R.string.account_private)
+    val msgAppLockNeedSecure = stringResource(com.vivid.app.R.string.settings_app_lock_need_secure)
+    val msgAppLockOn = stringResource(com.vivid.app.R.string.settings_app_lock_enabled_toast)
+    val msgAppLockOff = stringResource(com.vivid.app.R.string.settings_app_lock_disabled_toast)
     val msgAccountPublic = stringResource(com.vivid.app.R.string.account_public)
     val firestore = FirebaseFirestore.getInstance()
     val user = FirebaseAuth.getInstance().currentUser
@@ -414,8 +417,8 @@ fun PrivacidadSettingsScreen(
                         showDivider = true
                     )
                     VividSettingsSwitchItem(
-                        title = "Bloqueo de la app",
-                        subtitle = if (appLock) "Pide tu huella o PIN al abrir" else "Desactivado",
+                        title = stringResource(com.vivid.app.R.string.settings_app_lock),
+                        subtitle = if (appLock) stringResource(com.vivid.app.R.string.settings_app_lock_on) else stringResource(com.vivid.app.R.string.settings_app_lock_off),
                         icon = Icons.Default.Lock,
                         checked = appLock,
                         onCheckedChange = { checked ->
@@ -424,14 +427,14 @@ fun PrivacidadSettingsScreen(
                                 if (!keyguard.isDeviceSecure) {
                                     android.widget.Toast.makeText(
                                         context,
-                                        "Configura un PIN o huella en los ajustes del sistema primero",
+                                        msgAppLockNeedSecure,
                                         android.widget.Toast.LENGTH_LONG
                                     ).show()
                                     return@VividSettingsSwitchItem
                                 }
                             }
                             SettingsManager.setAppLockEnabled(context, checked)
-                            scope.launch { onShowSnackbar(if (checked) "Bloqueo activado" else "Bloqueo desactivado") }
+                            scope.launch { onShowSnackbar(if (checked) msgAppLockOn else msgAppLockOff) }
                         }
                     )
                 }

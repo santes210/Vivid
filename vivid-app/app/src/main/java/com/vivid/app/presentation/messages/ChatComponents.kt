@@ -220,7 +220,7 @@ fun MessageBubble(
                                     Spacer(Modifier.width(VividSpace.xxs))
                                     Column {
                                         Text(
-                                            message.replySenderName.ifBlank { "Mensaje citado" },
+                                            message.replySenderName.ifBlank { stringResource(R.string.chat_quoted_fallback) },
                                             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                                             maxLines = 1
                                         )
@@ -239,11 +239,12 @@ fun MessageBubble(
                             "image" -> ImageMessageContent(message = message, isMine = isMine, onImageClick = onImageClick, onResignImage = onResignImage, onLongPress = onLongPress, onDoubleTap = onDoubleTap)
                             "voice" -> VoiceMessageContent(message = message, isMine = isMine, onResignVoice = onResignVoice, playbackAllowed = !pauseMedia)
                             "sticker" -> Column {
+                                val stickerCd = stringResource(R.string.chat_sticker_cd)
                                 Text(
                                     text = message.text,
                                     fontSize = 72.sp,
                                     lineHeight = 80.sp,
-                                    modifier = Modifier.semantics { contentDescription = "Sticker" }
+                                    modifier = Modifier.semantics { contentDescription = stickerCd }
                                 )
                                 Spacer(Modifier.height(3.dp))
                                 MessageMetaRow(message = message, isMine = isMine)

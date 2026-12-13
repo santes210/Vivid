@@ -465,26 +465,26 @@ fun ChatListScreen(onChatClick: (chatId: String, otherUserId: String, otherUserN
     if (showCreateGroup) {
         AlertDialog(
             onDismissRequest = { if (!creatingGroup) showCreateGroup = false },
-            title = { Text("Nuevo grupo") },
+            title = { Text(stringResource(R.string.chat_group_new)) },
             text = {
                 Column(modifier = Modifier.fillMaxWidth()) {
                     OutlinedTextField(
                         value = groupNameInput,
                         onValueChange = { groupNameInput = it.take(60) },
-                        label = { Text("Nombre del grupo") },
+                        label = { Text(stringResource(R.string.chat_group_name)) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
                     Spacer(Modifier.height(VividSpace.xs))
                     Text(
-                        "${groupMemberIds.size} seleccionado(s) · tú + ellos (máx. 49)",
+                        stringResource(R.string.chat_group_selected, groupMemberIds.size),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Spacer(Modifier.height(VividSpace.xs))
                     if (groupCandidates.isEmpty()) {
                         Text(
-                            "No sigues a nadie todavía. Sigue a alguien y podrás crear un grupo.",
+                            stringResource(R.string.chat_group_no_following),
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -546,13 +546,13 @@ fun ChatListScreen(onChatClick: (chatId: String, otherUserId: String, otherUserN
                                 creatingGroup = false
                                 android.widget.Toast.makeText(
                                     appContext,
-                                    error.message ?: "No se pudo crear el grupo",
+                                    error.message ?: appContext.getString(R.string.chat_group_create_failed),
                                     android.widget.Toast.LENGTH_LONG
                                 ).show()
                             }
                         }
                     }
-                ) { Text(if (creatingGroup) "Creando…" else "Crear grupo") }
+                ) { Text(if (creatingGroup) stringResource(R.string.chat_group_creating) else stringResource(R.string.chat_group_create)) }
             },
             dismissButton = {
                 TextButton(onClick = { showCreateGroup = false }, enabled = !creatingGroup) {

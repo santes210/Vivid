@@ -98,6 +98,7 @@ fun ChatScreen(
     val msgFinishRecording = stringResource(R.string.chat_reel_finish_recording)
     val msgChatExported = stringResource(R.string.chat_exported)
     val msgChatExportFailed = stringResource(R.string.chat_export_failed)
+    val msgForwarded = stringResource(R.string.chat_forwarded)
     val currentUserId = FirebaseAuth.getInstance().currentUser?.uid.orEmpty()
     val clipboardManager = LocalClipboardManager.current
     val animationsEnabled = LocalVividAnimationsEnabled.current
@@ -351,7 +352,7 @@ fun ChatScreen(
                         searchQueryInput = ""
                         showSearchDialog = true
                     }) {
-                        Icon(Icons.Default.Search, contentDescription = "Buscar en la conversación")
+                        Icon(Icons.Default.Search, contentDescription = stringResource(R.string.chat_search_in))
                     }
                     Box {
                         IconButton(onClick = { showMenu = true }) {
@@ -403,7 +404,7 @@ fun ChatScreen(
                             )
                             if (chatId.startsWith("group_")) {
                                 DropdownMenuItem(
-                                    text = { Text("Renombrar grupo") },
+                                    text = { Text(stringResource(R.string.chat_group_rename)) },
                                     onClick = {
                                         showMenu = false
                                         renameGroupInput = otherUserName
@@ -412,7 +413,7 @@ fun ChatScreen(
                                     leadingIcon = { Icon(Icons.Default.Edit, null) }
                                 )
                                 DropdownMenuItem(
-                                    text = { Text("Miembros (${groupParticipants.size})") },
+                                    text = { Text(stringResource(R.string.chat_group_members) + " (${groupParticipants.size})") },
                                     onClick = {
                                         showMenu = false
                                         showMembersDialog = true
@@ -422,7 +423,7 @@ fun ChatScreen(
                                 DropdownMenuItem(
                                     text = {
                                         Text(
-                                            "Salir del grupo",
+                                            stringResource(R.string.chat_group_leave),
                                             color = MaterialTheme.colorScheme.error
                                         )
                                     },
@@ -688,7 +689,7 @@ fun ChatScreen(
                                     Spacer(Modifier.width(VividSpace.xxs))
                                     Column(Modifier.weight(1f)) {
                                         Text(
-                                            replyTarget!!.senderName.ifBlank { "Respondiendo a" },
+                                            replyTarget!!.senderName.ifBlank { stringResource(R.string.chat_replying_to) },
                                             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                                             maxLines = 1
                                         )
@@ -700,7 +701,7 @@ fun ChatScreen(
                                         )
                                     }
                                     IconButton(onClick = { replyTarget = null }) {
-                                        Icon(Icons.Default.Close, contentDescription = "Cancelar respuesta")
+                                        Icon(Icons.Default.Close, contentDescription = stringResource(R.string.chat_cancel_reply))
                                     }
                                 }
                             }
@@ -893,7 +894,7 @@ fun ChatScreen(
                     colors = ListItemDefaults.colors(containerColor = Color.Transparent)
                 )
                 ListItem(
-                    headlineContent = { Text("Responder") },
+                    headlineContent = { Text(stringResource(R.string.chat_reply)) },
                     supportingContent = { Text(replyPreviewOf(message), maxLines = 1) },
                     leadingContent = { Icon(Icons.Filled.Reply, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
                     modifier = Modifier.clip(VividExpressiveShapes.SmallCard).clickable {
@@ -904,8 +905,8 @@ fun ChatScreen(
                     colors = ListItemDefaults.colors(containerColor = Color.Transparent)
                 )
                 ListItem(
-                    headlineContent = { Text("Reenviar") },
-                    supportingContent = { Text("Enviar copia a otro chat", maxLines = 1) },
+                    headlineContent = { Text(stringResource(R.string.chat_forward)) },
+                    supportingContent = { Text(stringResource(R.string.chat_forward_subtitle), maxLines = 1) },
                     leadingContent = { Icon(Icons.Filled.Forward, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
                     modifier = Modifier.clip(VividExpressiveShapes.SmallCard).clickable {
                         forwardSource = message
@@ -1088,12 +1089,12 @@ fun ChatScreen(
     if (showRenameGroup) {
         AlertDialog(
             onDismissRequest = { showRenameGroup = false },
-            title = { Text("Renombrar grupo") },
+            title = { Text(stringResource(R.string.chat_group_rename)) },
             text = {
                 OutlinedTextField(
                     value = renameGroupInput,
                     onValueChange = { renameGroupInput = it.take(60) },
-                    label = { Text("Nombre del grupo") },
+                    label = { Text(stringResource(R.string.chat_group_name)) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -1105,7 +1106,7 @@ fun ChatScreen(
                         viewModel.renameGroup(chatId, renameGroupInput.trim())
                         showRenameGroup = false
                     }
-                ) { Text("Guardar") }
+                ) { Text(stringResource(R.string.action_save)) }
             },
             dismissButton = {
                 TextButton(onClick = { showRenameGroup = false }) {
@@ -1119,7 +1120,7 @@ fun ChatScreen(
         val isCreator = groupCreatedBy.isNotBlank() && groupCreatedBy == currentUserId
         AlertDialog(
             onDismissRequest = { showMembersDialog = false },
-            title = { Text("Miembros (${groupParticipants.size})") },
+            title = { Text(stringResource(R.string.chat_group_members) + " (${groupParticipants.size})") },
             text = {
                 Column(
                     modifier = Modifier
@@ -1142,8 +1143,8 @@ fun ChatScreen(
                             Column(Modifier.weight(1f)) {
                                 val label = buildString {
                                     append(groupParticipantNames[memberId].orEmpty().ifBlank { "Usuario" })
-                                    if (memberId == currentUserId) append(" (tú)")
-                                    if (memberId == groupCreatedBy) append(" · Creador")
+                                    if (memberId == currentUserId) append(" (" + stringResource(R.string.chat_group_you) + ")")
+                                    if (memberId == groupCreatedBy) append(" · " + stringResource(R.string.chat_group_creator))
                                 }
                                 Text(label, style = MaterialTheme.typography.bodyLarge)
                             }
@@ -1151,7 +1152,7 @@ fun ChatScreen(
                                 IconButton(onClick = { viewModel.removeGroupMember(chatId, memberId) }) {
                                     Icon(
                                         Icons.Default.PersonRemove,
-                                        contentDescription = "Expulsar del grupo",
+                                        contentDescription = stringResource(R.string.chat_group_remove_member),
                                         tint = MaterialTheme.colorScheme.error
                                     )
                                 }
@@ -1170,7 +1171,7 @@ fun ChatScreen(
                         ) {
                             Icon(Icons.Default.PersonAdd, contentDescription = null)
                             Spacer(Modifier.width(VividSpace.xxs))
-                            Text("Añadir miembro")
+                            Text(stringResource(R.string.chat_group_add_member))
                         }
                     }
                 }
@@ -1186,7 +1187,7 @@ fun ChatScreen(
     if (showAddMemberDialog) {
         AlertDialog(
             onDismissRequest = { showAddMemberDialog = false },
-            title = { Text("Añadir miembro") },
+            title = { Text(stringResource(R.string.chat_group_add_member)) },
             text = {
                 Column(
                     modifier = Modifier
@@ -1242,8 +1243,8 @@ fun ChatScreen(
     if (showLeaveGroupDialog) {
         VividAlertDialog(
             onDismissRequest = { showLeaveGroupDialog = false },
-            title = { Text("Salir del grupo", fontWeight = FontWeight.Bold) },
-            text = { Text("Dejarás de recibir mensajes de este grupo y no podrás volver si no te vuelven a añadir.") },
+            title = { Text(stringResource(R.string.chat_group_leave), fontWeight = FontWeight.Bold) },
+            text = { Text(stringResource(R.string.chat_group_leave_body)) },
             confirmButton = {
                 Button(
                     onClick = {
@@ -1251,7 +1252,7 @@ fun ChatScreen(
                         viewModel.leaveGroup(chatId) { onBack() }
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
-                ) { Text("Salir") }
+                ) { Text(stringResource(R.string.chat_group_leave)) }
             },
             dismissButton = {
                 TextButton(onClick = { showLeaveGroupDialog = false }) {
@@ -1265,7 +1266,7 @@ fun ChatScreen(
     if (showForwardDialog) {
         AlertDialog(
             onDismissRequest = { showForwardDialog = false },
-            title = { Text("Reenviar a…") },
+            title = { Text(stringResource(R.string.chat_forward_to)) },
             text = {
                 Column(
                     modifier = Modifier
@@ -1275,7 +1276,7 @@ fun ChatScreen(
                 ) {
                     if (forwardCandidates.isEmpty()) {
                         Text(
-                            "No tienes otras conversaciones.",
+                            stringResource(R.string.chat_no_other_chats),
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -1291,7 +1292,7 @@ fun ChatScreen(
                                     }
                                     showForwardDialog = false
                                     android.widget.Toast.makeText(
-                                        context, "Mensaje reenviado", android.widget.Toast.LENGTH_SHORT
+                                        context, msgForwarded, android.widget.Toast.LENGTH_SHORT
                                     ).show()
                                 }
                                 .padding(vertical = VividSpace.xs),
@@ -1318,6 +1319,7 @@ fun ChatScreen(
     }
 
     if (showSearchDialog) {
+        val searchLocale = androidx.compose.ui.platform.LocalLocale.current.platformLocale
         val query = searchQueryInput.trim()
         val results = if (query.isEmpty()) {
             emptyList()
@@ -1329,13 +1331,13 @@ fun ChatScreen(
         }
         AlertDialog(
             onDismissRequest = { showSearchDialog = false },
-            title = { Text("Buscar en la conversación") },
+            title = { Text(stringResource(R.string.chat_search_in)) },
             text = {
                 Column(modifier = Modifier.fillMaxWidth()) {
                     OutlinedTextField(
                         value = searchQueryInput,
                         onValueChange = { searchQueryInput = it },
-                        label = { Text("Texto a buscar") },
+                        label = { Text(stringResource(R.string.chat_search_hint)) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -1348,7 +1350,7 @@ fun ChatScreen(
                     ) {
                         if (query.isNotEmpty() && results.isEmpty()) {
                             Text(
-                                "Sin resultados para \u201c$query\u201d.",
+                                stringResource(R.string.chat_no_results, query),
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -1375,7 +1377,7 @@ fun ChatScreen(
                                 val who = if (result.senderId == currentUserId) "Tú"
                                 else result.senderName.ifBlank { otherUserName }
                                 Text(
-                                    "$who · ${SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(result.timestamp))}",
+                                    "$who · ${SimpleDateFormat("HH:mm", searchLocale).format(Date(result.timestamp))}",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
