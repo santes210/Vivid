@@ -579,7 +579,7 @@ private fun StoryViewerOverlay(
     Column(modifier = Modifier.fillMaxWidth().safeDrawingPadding().padding(VividSpace.m)) {
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(VividSpace.xxs)) {
             stories.forEachIndexed { idx, _ ->
-                LinearProgressIndicator(
+                LinearWavyProgressIndicator(
                     progress = { if (idx < currentIndex) 1f else if (idx == currentIndex) 0.55f else 0f },
                     modifier = Modifier.weight(1f).height(2.dp).clip(MaterialTheme.shapes.extraSmall),
                     color = Color.White,

@@ -59,7 +59,7 @@ internal fun StoryCommentsSheet(storyId: String, ownerId: String, onDismiss: () 
         Column(Modifier.fillMaxWidth().imePadding().navigationBarsPadding().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(stringResource(R.string.story_comments), style = MaterialTheme.typography.headlineSmall)
             Text(stringResource(R.string.story_comments_audience), style = MaterialTheme.typography.bodySmall)
-            if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
+            if (loading) LinearWavyProgressIndicator(Modifier.fillMaxWidth())
             if (loadError) {
                 Text(stringResource(R.string.story_comments_failed), color = MaterialTheme.colorScheme.error)
                 TextButton(onClick = { retry++ }) { Text(stringResource(R.string.action_retry)) }

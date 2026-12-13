@@ -438,8 +438,8 @@ internal fun UploadBubble(upload: ImageUpload, onRetry: () -> Unit, onDismiss: (
                     Text(text = when (upload.phase) { ImageUpload.Phase.COMPRESSING -> "Comprimiendo imagen…"; ImageUpload.Phase.UPLOADING -> "Subiendo imagen… ${upload.progress}%"; ImageUpload.Phase.DONE -> "Imagen enviada"; ImageUpload.Phase.FAILED -> "No se pudo enviar la imagen" }, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 when (upload.phase) {
-                    ImageUpload.Phase.COMPRESSING -> { Spacer(Modifier.height(10.dp)); CircularProgressIndicator(modifier = Modifier.fillMaxWidth().height(4.dp), strokeWidth = 4.dp, color = MaterialTheme.colorScheme.primary) }
-                    ImageUpload.Phase.UPLOADING -> { Spacer(Modifier.height(10.dp)); LinearProgressIndicator(progress = { upload.progress / 100f }, modifier = Modifier.fillMaxWidth().height(6.dp).clip(VividShapes.extraSmall), color = MaterialTheme.colorScheme.primary, trackColor = MaterialTheme.colorScheme.surfaceContainer) }
+                    ImageUpload.Phase.COMPRESSING -> { Spacer(Modifier.height(10.dp)); CircularWavyProgressIndicator(modifier = Modifier.fillMaxWidth().height(4.dp), color = MaterialTheme.colorScheme.primary) }
+                    ImageUpload.Phase.UPLOADING -> { Spacer(Modifier.height(10.dp)); LinearWavyProgressIndicator(progress = { upload.progress / 100f }, modifier = Modifier.fillMaxWidth().height(6.dp).clip(VividShapes.extraSmall), color = MaterialTheme.colorScheme.primary, trackColor = MaterialTheme.colorScheme.surfaceContainer) }
                     ImageUpload.Phase.FAILED -> { Spacer(Modifier.height(VividSpace.xxs)); Row(modifier = Modifier.align(Alignment.End), verticalAlignment = Alignment.CenterVertically) { TextButton(onClick = onDismiss) { Text("Descartar") }; TextButton(onClick = onRetry) { Text("Reintentar", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold) } } }
                     ImageUpload.Phase.DONE -> Unit
                 }
@@ -479,7 +479,7 @@ internal fun VoiceUploadBubble(
                     )
                     if (upload.phase == ImageUpload.Phase.UPLOADING) {
                         Spacer(Modifier.height(6.dp))
-                        LinearProgressIndicator(
+                        LinearWavyProgressIndicator(
                             progress = { upload.progress / 100f },
                             modifier = Modifier.width(160.dp).height(6.dp).clip(VividShapes.extraSmall)
                         )

@@ -238,7 +238,7 @@ fun CameraScreen(
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Surface(modifier = Modifier.size(56.dp), shape = androidx.compose.foundation.shape.CircleShape, color = MaterialTheme.colorScheme.primary) {}
-                    if (isCapturing) CircularProgressIndicator(modifier = Modifier.size(72.dp), strokeWidth = 3.dp, color = Color.White)
+                    if (isCapturing) CircularWavyProgressIndicator(modifier = Modifier.size(72.dp), color = Color.White)
                 }
             }
         }

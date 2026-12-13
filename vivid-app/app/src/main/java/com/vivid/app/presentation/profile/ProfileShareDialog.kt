@@ -51,7 +51,7 @@ internal fun ProfileShareDialog(uid: String, username: String, onDismiss: () -> 
                 Text("@$username", style = MaterialTheme.typography.titleMedium)
                 if (qr != null) Image(qr!!.asImageBitmap(), stringResource(R.string.profile_qr_description),
                     Modifier.fillMaxWidth().aspectRatio(1f))
-                else if (!qrFailed) LinearProgressIndicator(Modifier.fillMaxWidth())
+                else if (!qrFailed) LinearWavyProgressIndicator(Modifier.fillMaxWidth())
                 else Text(stringResource(R.string.profile_qr_failed))
                 Text(stringResource(R.string.profile_link_requires_app), style = MaterialTheme.typography.bodySmall)
                 if (link != null) {

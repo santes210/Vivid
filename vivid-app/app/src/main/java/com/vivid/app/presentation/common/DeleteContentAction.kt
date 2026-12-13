@@ -39,7 +39,7 @@ internal fun DeleteContentAction(collection: String, id: String, ownerId: String
         text = {
             androidx.compose.foundation.layout.Column {
                 Text(stringResource(R.string.own_content_delete_confirm))
-                if (busy) LinearProgressIndicator()
+                if (busy) LinearWavyProgressIndicator()
                 if (failed) Text(stringResource(R.string.own_content_delete_failed), color = MaterialTheme.colorScheme.error)
             }
         },

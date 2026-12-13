@@ -33,7 +33,7 @@ internal fun SharedReelContent(id: String, viewModel: ReelsViewModel, onClose: (
     Box(Modifier.fillMaxSize()) {
         val loaded = reel
         when {
-            loading -> CircularProgressIndicator(Modifier.align(Alignment.Center))
+            loading -> CircularWavyProgressIndicator(Modifier.align(Alignment.Center))
             loaded != null -> ReelPage(loaded, isPlaying = true, viewModel = viewModel)
             else -> Column(Modifier.align(Alignment.Center).padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(stringResource(R.string.reel_share_unavailable))

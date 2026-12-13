@@ -61,14 +61,14 @@ internal fun ChatReelViewer(
                     IconButton(onClick = onClose) { Icon(Icons.Default.Close, stringResource(R.string.content_video_close)) }
                 }
                 when (val current = state) {
-                    ChatReelState.Loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+                    ChatReelState.Loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularWavyProgressIndicator() }
                     is ChatReelState.Unavailable -> ChatReelError(reason = current.reason) { viewModel.load(reelId, collection) }
                     is ChatReelState.Ready -> if (current.video.id == reelId && current.video.collection == collection) {
                         key(current.video.id, current.video.url) {
                             if (current.video.isVideo) ChatReelPlayer(current.video, onDeleted = onClose, onRetry = { viewModel.load(reelId, collection) })
                             else ZoomablePostImage(current.video, onDeleted = onClose, onRetry = { viewModel.load(reelId, collection) })
                         }
-                    } else Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+                    } else Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularWavyProgressIndicator() }
                 }
             }
         }
@@ -192,7 +192,7 @@ private fun ChatReelPlayer(video: ChatReelVideo, onDeleted: () -> Unit, onRetry:
                     }
                 )
             })
-            if (buffering) LinearProgressIndicator(Modifier.fillMaxWidth().align(Alignment.BottomCenter))
+            if (buffering) LinearWavyProgressIndicator(Modifier.fillMaxWidth().align(Alignment.BottomCenter))
             Row(Modifier.align(Alignment.TopEnd).padding(8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (!locked) FilledTonalIconButton(onClick = { controlsVisible = !controlsVisible }) {
                     Icon(if (controlsVisible) Icons.Default.VisibilityOff else Icons.Default.Visibility,

@@ -29,7 +29,7 @@ import androidx.compose.material.icons.filled.Cameraswitch
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.Button
 import androidx.compose.material3.Surface
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.CircularWavyProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -249,9 +249,8 @@ fun CameraVideoScreen(
                     color = if (isRecording) Color.Red else MaterialTheme.colorScheme.primary
                 ) {}
                 if (isRecording) {
-                    CircularProgressIndicator(
+                    CircularWavyProgressIndicator(
                         modifier = Modifier.size(72.dp),
-                        strokeWidth = 3.dp,
                         color = Color.Red
                     )
                 }

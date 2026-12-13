@@ -97,7 +97,7 @@ internal fun EditPostDialog(
                     enabled = !saving, modifier = Modifier.fillMaxWidth(), isError = failed)
                 if (failed) Text(stringResource(R.string.feed_edit_failed),
                     color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
-                if (saving) LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                if (saving) LinearWavyProgressIndicator(modifier = Modifier.fillMaxWidth())
             }
         },
         confirmButton = {
@@ -229,7 +229,7 @@ internal fun PostCommentsSheet(
         text = {
             Column {
                 if (commentsLoading) {
-                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                    LinearWavyProgressIndicator(modifier = Modifier.fillMaxWidth())
                 } else if (commentsFailed) {
                     Text(stringResource(R.string.comments_load_failed), color = MaterialTheme.colorScheme.error)
                     FilledTonalButton(onClick = { commentsRetry++ }) { Text(stringResource(R.string.action_retry)) }

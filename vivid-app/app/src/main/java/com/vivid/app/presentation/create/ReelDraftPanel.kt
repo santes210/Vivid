@@ -37,7 +37,7 @@ internal fun ReelDraftPanel(uid: String, current: ReelDraft?, publishing: Boolea
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(stringResource(if (forPost) R.string.post_draft_title else R.string.reel_draft_title), style = MaterialTheme.typography.titleMedium)
             Text(stringResource(if (forPost) R.string.post_draft_local else R.string.reel_draft_local), style = MaterialTheme.typography.bodySmall)
-            if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+            if (busy) LinearWavyProgressIndicator(Modifier.fillMaxWidth())
             if (failed) {
                 Text(stringResource(R.string.reel_draft_failed), color = MaterialTheme.colorScheme.error)
                 TextButton(enabled = !busy && !publishing, onClick = { retry++ }) { Text(stringResource(R.string.action_retry)) }

@@ -639,7 +639,7 @@ private fun FeedContent(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = VividSpace.s, vertical = VividSpace.xxs),
-                    shape = MaterialTheme.shapes.large
+                    shape = VividExpressiveShapes.SecondaryButton
                 ) {
                     Icon(Icons.Default.Tune, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(VividSpace.xs))

@@ -25,7 +25,7 @@ internal fun SavedCollectionDialog(initialName: String, names: List<String>,
                     enabled = !busy, singleLine = true, label = { Text(stringResource(R.string.saved_collection_name)) })
                 TextButton(enabled = !busy, onClick = { name = "" }) { Text(stringResource(R.string.saved_unfiled)) }
                 names.forEach { existing -> TextButton(enabled = !busy, onClick = { name = existing }) { Text(existing) } }
-                if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+                if (busy) LinearWavyProgressIndicator(Modifier.fillMaxWidth())
                 if (failed) Text(stringResource(R.string.saved_collection_failed), color = MaterialTheme.colorScheme.error)
             }
         },

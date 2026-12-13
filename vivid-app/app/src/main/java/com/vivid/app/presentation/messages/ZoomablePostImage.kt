@@ -83,7 +83,7 @@ internal fun ZoomablePostImage(content: ChatReelVideo, onRetry: () -> Unit, onDe
                     onError = { loading = false; failed = true }
                 )
             }
-            if (loading) CircularProgressIndicator()
+            if (loading) CircularWavyProgressIndicator()
         }
     }, controls = {
         Text("@${content.username}", style = MaterialTheme.typography.titleMedium)

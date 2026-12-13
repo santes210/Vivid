@@ -124,7 +124,7 @@ internal fun ContentShareSheet(
                     trailingIcon = { if (query.isNotBlank()) IconButton(onClick = { query = "" }) { Icon(Icons.Default.Close, stringResource(R.string.share_clear_search)) } })
                 Text(stringResource(R.string.share_search_scope), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 when {
-                    loading -> LinearProgressIndicator(Modifier.fillMaxWidth())
+                    loading -> LinearWavyProgressIndicator(Modifier.fillMaxWidth())
                     failed -> TextButton(onClick = viewModel::loadRecipients) { Text(stringResource(R.string.reel_share_load_error)) }
                     recipients.isEmpty() -> Text(stringResource(R.string.reel_share_no_chats))
                     visiblePeople.isEmpty() -> Text(stringResource(R.string.share_no_matches))

@@ -55,7 +55,7 @@ internal fun ProfileConnectionsSheet(
                         }
                     )
                 }
-                if (state.loading) item { LinearProgressIndicator(Modifier.fillMaxWidth().padding(vertical = 16.dp)) }
+                if (state.loading) item { LinearWavyProgressIndicator(Modifier.fillMaxWidth().padding(vertical = 16.dp)) }
                 if (state.failed) item {
                     Text(stringResource(R.string.profile_connections_error), color = MaterialTheme.colorScheme.error)
                     TextButton(onClick = { viewModel.load(uid, followers) }) {
