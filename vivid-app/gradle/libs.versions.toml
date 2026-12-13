@@ -36,7 +36,7 @@ ksp = "2.3.11"
 hilt = "2.60.1"
 datastore = "1.1.1"
 paging = "3.3.5"
-cameraX = "1.5.3"
+cameraX = "1.7.0"
 media3 = "1.11.0"
 # Credential Manager: sustituye a GoogleSignIn (play-services-auth), API
 # deprecada y en apagado progresivo por parte de Google.
