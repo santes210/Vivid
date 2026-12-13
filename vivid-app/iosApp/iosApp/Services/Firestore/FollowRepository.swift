@@ -22,10 +22,12 @@ struct SocialUserPreview: Identifiable, Equatable {
 final class FollowRepository {
     private let db: Firestore
     private let auth: Auth
+    private let pushSender: PushNotificationSender
 
     init(db: Firestore = Firestore.firestore(), auth: Auth = Auth.auth()) {
         self.db = db
         self.auth = auth
+        self.pushSender = PushNotificationSender(auth: auth)
     }
 
     private var currentUserId: String { auth.currentUser?.uid ?? "" }
@@ -76,6 +78,7 @@ final class FollowRepository {
         batch.deleteDocument(db.collection("users").document(targetUserId).collection("followRequests").document(currentUserId))
         batch.deleteDocument(db.collection("users").document(currentUserId).collection("sentFollowRequests").document(targetUserId))
         try await batch.commitAsync()
+        pushSender.newFollower(targetUid: targetUserId)
     }
 
     func unfollowUser(targetUserId: String) async throws {
@@ -102,6 +105,7 @@ final class FollowRepository {
         ], forDocument: db.collection("users").document(targetUserId).collection("followRequests").document(currentUserId))
         batch.setData(["targetUserId": targetUserId, "timestamp": now], forDocument: db.collection("users").document(currentUserId).collection("sentFollowRequests").document(targetUserId))
         try await batch.commitAsync()
+        pushSender.followRequest(targetUid: targetUserId)
     }
 
     func cancelFollowRequest(targetUserId: String) async throws {

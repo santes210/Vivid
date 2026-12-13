@@ -28,10 +28,10 @@ object StorageModule {
     @Provides
     @Singleton
     fun provideStorageProvider(auth: FirebaseAuth): StorageProvider {
-        check(BuildConfig.WORKER_URL.isNotBlank()) {
-            "WORKER_URL no está configurada. Compila con -PvividWorkerUrl=https://... " +
-                "o define VIVID_WORKER_URL en el entorno."
-        }
+        // Sin WORKER_URL la app no crashea al arrancar: WorkerStorageProvider
+        // lanza un IOException claro solo cuando se intenta usar storage/push,
+        // y el feed sigue funcionando vía Firestore. En release, CI ya exige
+        // la variable (build-apk.yml) antes de compilar.
         return WorkerStorageProvider(
             workerBaseUrl = BuildConfig.WORKER_URL,
             auth = auth

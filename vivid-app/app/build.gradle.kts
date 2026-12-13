@@ -370,7 +370,7 @@ dependencies {
     implementation(libs.androidx.camera.extensions)
     implementation(libs.androidx.camera.video)
 
-    implementation("com.google.accompanist:accompanist-permissions:0.36.0")
+    // Permisos con ActivityResultContracts oficial (sin accompanist).
 
     implementation(libs.androidx.media3.exoplayer)
     implementation(libs.androidx.media3.ui)

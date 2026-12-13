@@ -28,12 +28,20 @@ enum FirebaseRepositoryError: LocalizedError {
     case unauthenticated
     case invalidInput(String)
     case missingValue
+    /// VIVID_WORKER_URL no configurada en el build (antes: fatalError/crash).
+    case workerNotConfigured
+    /// El Worker respondió con error; se conserva el status para decidir
+    /// reintentos (401) o rechazos definitivos (403 cuota / 413 tamaño).
+    case workerHttp(status: Int, message: String)
 
     var errorDescription: String? {
         switch self {
         case .unauthenticated: return "Necesitas iniciar sesión para realizar esta acción."
         case .invalidInput(let message): return message
         case .missingValue: return "Firebase no devolvió el resultado esperado."
+        case .workerNotConfigured:
+            return "VIVID_WORKER_URL no está configurada. Configúrala al compilar la app iOS."
+        case .workerHttp(_, let message): return message
         }
     }
 }

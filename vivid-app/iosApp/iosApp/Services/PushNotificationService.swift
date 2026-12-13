@@ -47,18 +47,38 @@ final class PushNotificationService: NSObject, MessagingDelegate, UNUserNotifica
 
     func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
         let data = response.notification.request.content.userInfo
+        // Payload real del Worker (index.js → resolveAndValidateEvent):
+        //   type: reel_like | reel_comment | post_like | post_comment |
+        //         new_follower | follow_request | message
+        //   ids:  reelId | postId | chatId | fromUserId (+ title/body)
+        // Antes se leían claves legacy (targetId/like/follow) que el Worker
+        // nunca envía, así que el tap abría destinos vacíos. Se mantienen
+        // los alias antiguos por compatibilidad con pushes ya en vuelo.
         let type = (data["type"] as? String) ?? ""
-        let targetId = (data["targetId"] as? String) ?? (data["userId"] as? String) ?? (data["chatId"] as? String) ?? ""
+        func id(_ keys: String...) -> String {
+            for key in keys {
+                if let value = data[key] as? String, !value.isEmpty { return value }
+            }
+            return ""
+        }
+        let reelId = id("reelId", "targetId")
+        let postId = id("postId", "targetId")
+        let chatId = id("chatId", "targetId")
+        let profileId = id("fromUserId", "targetId", "userId")
         await MainActor.run {
             switch type {
-            case "follow", "follow_request", "profile":
-                NotificationCenter.default.post(name: .vividDeepLink, object: AppState.DeepLink.profile(targetId))
+            case "new_follower", "follow_request", "follow", "profile":
+                guard !profileId.isEmpty else { break }
+                NotificationCenter.default.post(name: .vividDeepLink, object: AppState.DeepLink.profile(profileId))
             case "message", "story_reply":
-                NotificationCenter.default.post(name: .vividDeepLink, object: AppState.DeepLink.chat(targetId))
-            case "comment", "like", "post":
-                NotificationCenter.default.post(name: .vividDeepLink, object: AppState.DeepLink.post(targetId))
-            case "reel":
-                NotificationCenter.default.post(name: .vividDeepLink, object: AppState.DeepLink.reel(targetId))
+                guard !chatId.isEmpty else { break }
+                NotificationCenter.default.post(name: .vividDeepLink, object: AppState.DeepLink.chat(chatId))
+            case "post_like", "post_comment", "comment", "like", "post":
+                guard !postId.isEmpty else { break }
+                NotificationCenter.default.post(name: .vividDeepLink, object: AppState.DeepLink.post(postId))
+            case "reel_like", "reel_comment", "reel":
+                guard !reelId.isEmpty else { break }
+                NotificationCenter.default.post(name: .vividDeepLink, object: AppState.DeepLink.reel(reelId))
             default:
                 break
             }

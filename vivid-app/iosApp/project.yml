@@ -37,6 +37,7 @@ targets:
       - path: iosApp
         excludes:
           - "**/.gitkeep"
+          - "**/*.entitlements"  # Se referencia vía `entitlements:` del target
           - "Assets.xcassets"  # Se agrega abajo con buildPhase específico
 
     resources:
@@ -63,6 +64,13 @@ targets:
           SWIFT_ACTIVE_COMPILATION_CONDITIONS: DEBUG
         Release:
           SWIFT_OPTIMIZATION_LEVEL: -O
+
+    # Push Notifications (APNs): sin el entitlement aps-environment el
+    # registro de notificaciones remotas falla en tiempo de ejecución.
+    entitlements:
+      path: iosApp/iosApp.entitlements
+      properties:
+        aps-environment: development
 
     # Firebase + dependencias via CocoaPods (se configuran en el Podfile)
     # El workspace los incluye automáticamente después de `pod install`.

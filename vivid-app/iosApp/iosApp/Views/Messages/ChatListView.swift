@@ -365,7 +365,9 @@ class ChatViewModel: ObservableObject {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("chat-\(UUID().uuidString).jpg")
         try? data.write(to: url)
         do {
-            let uploaded = try await MediaStorageRepository().upload(localURL: url, path: "chats/\(chat.chatId)/\(UUID().uuidString).jpg")
+            // Namespace del Worker para imágenes de chat (KEY_NAMESPACES):
+            // "chats/…" lo rechazaba con 400; el válido es "chat_images/<chatId>/…".
+            let uploaded = try await MediaStorageRepository().upload(localURL: url, path: "chat_images/\(chat.chatId)/\(UUID().uuidString).jpg")
             let name = Auth.auth().currentUser?.displayName ?? "Usuario"
             _ = try await repository.sendMessage(receiverId: chat.otherUserId, receiverName: chat.otherUserName, text: "", senderName: name, image: uploaded)
         } catch { self.error = error.localizedDescription }

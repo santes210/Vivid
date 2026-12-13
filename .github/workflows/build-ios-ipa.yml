@@ -17,7 +17,10 @@ permissions:
 jobs:
   build-ipa:
     name: Build unsigned .ipa
-    runs-on: macos-14
+    # macos-latest en vez de una imagen fijada (macos-14): las imágenes
+    # fijadas se retiran y el job queda encolado para siempre. La selección
+    # de Xcode de abajo tolera cualquier runner moderno.
+    runs-on: macos-latest
     timeout-minutes: 45
 
     env:
@@ -31,21 +34,28 @@ jobs:
 
       - name: Select Xcode version
         run: |
-          # Xcode 16 necesario: XcodeGen genera formato 77 (Xcode 16+)
+          # Xcode 16 preferido: XcodeGen genera formato 77 (Xcode 16+)
           echo "Versiones de Xcode disponibles:"
           ls /Applications/ | grep -i xcode || true
 
-          if [ -d "/Applications/Xcode_16.2.app" ]; then
-            sudo xcode-select -s /Applications/Xcode_16.2.app
-          elif [ -d "/Applications/Xcode_16.1.app" ]; then
-            sudo xcode-select -s /Applications/Xcode_16.1.app
-          elif [ -d "/Applications/Xcode_16.0.app" ]; then
-            sudo xcode-select -s /Applications/Xcode_16.0.app
-          elif [ -d "/Applications/Xcode_16.app" ]; then
-            sudo xcode-select -s /Applications/Xcode_16.app
+          # Se prefiere un Xcode 16.x concreto; si el runner trae otra
+          # versión (macos-latest rota con los años), se usa cualquier
+          # Xcode_16* y en último caso el predeterminado, en vez de abortar.
+          SELECTED=""
+          for candidate in /Applications/Xcode_16.4.app /Applications/Xcode_16.3.app /Applications/Xcode_16.2.app /Applications/Xcode_16.1.app /Applications/Xcode_16.0.app /Applications/Xcode_16.app; do
+            if [ -d "$candidate" ]; then
+              SELECTED="$candidate"
+              break
+            fi
+          done
+          if [ -z "$SELECTED" ]; then
+            SELECTED=$(ls -d /Applications/Xcode_16*.app 2>/dev/null | sort -V | tail -n 1 || true)
+          fi
+          if [ -n "$SELECTED" ]; then
+            sudo xcode-select -s "$SELECTED"
+            echo "Xcode seleccionado: $SELECTED"
           else
-            echo "::error::No se encontro Xcode 16 en el runner"
-            exit 1
+            echo "::warning::Sin Xcode 16 en el runner; se usa el predeterminado."
           fi
 
           xcodebuild -version

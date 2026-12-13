@@ -3,6 +3,7 @@ package com.vivid.app.util
 import android.content.Context
 import android.media.MediaRecorder
 import android.os.Build
+import android.util.Log
 import java.io.File
 
 /**
@@ -12,6 +13,10 @@ import java.io.File
  * El archivo vive en cacheDir y se borra tras subir a B2 (igual que imágenes).
  */
 class VoiceRecorder(private val context: Context) {
+
+    private companion object {
+        const val TAG = "VoiceRecorder"
+    }
 
     private var recorder: MediaRecorder? = null
     private var outputFile: File? = null
@@ -42,7 +47,7 @@ class VoiceRecorder(private val context: Context) {
             startTimeMs = System.currentTimeMillis()
             return file
         } catch (e: Exception) {
-            e.printStackTrace()
+            Log.w(TAG, "No se pudo iniciar la grabación de voz", e)
             recorder?.release()
             recorder = null
             outputFile = null

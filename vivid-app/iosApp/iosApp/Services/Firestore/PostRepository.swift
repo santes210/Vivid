@@ -4,10 +4,12 @@ import FirebaseFirestore
 final class PostRepository {
     private let db: Firestore
     private let auth: Auth
+    private let pushSender: PushNotificationSender
 
     init(db: Firestore = Firestore.firestore(), auth: Auth = Auth.auth()) {
         self.db = db
         self.auth = auth
+        self.pushSender = PushNotificationSender(auth: auth)
     }
 
     @discardableResult
@@ -55,6 +57,13 @@ final class PostRepository {
         guard let uid = auth.currentUser?.uid else { throw FirebaseRepositoryError.unauthenticated }
         let post = db.collection("posts").document(postId)
         let like = post.collection("likes").document(uid)
+        // Solo se notifica al CREAR el like (como Android: `if (created)`).
+        // Se lee el estado previo fuera de la transacción para no capturar
+        // variables mutables en el closure de la transacción.
+        let likeSnapshot: DocumentSnapshot = try await FirebaseAsync.value { completion in
+            like.getDocument(completion: completion)
+        }
+        let existedBefore = likeSnapshot.exists
         try await FirebaseAsync.write { completion in
             db.runTransaction({ transaction, errorPointer in
                 let liked: Bool
@@ -70,6 +79,7 @@ final class PostRepository {
                 return nil
             }, completion: { _, error in completion(error) })
         }
+        if !existedBefore { pushSender.postLike(postId: postId) }
     }
 
     func addComment(postId: String, text: String, username: String, avatarURL: String = "") async throws {
@@ -82,6 +92,7 @@ final class PostRepository {
         batch.setData(["userId": uid, "username": username, "text": body, "avatarUrl": avatarURL, "timestamp": Int64(Date().timeIntervalSince1970 * 1_000), "likesCount": 0], forDocument: comment)
         batch.updateData(["commentsCount": FieldValue.increment(Int64(1))], forDocument: post)
         try await batch.commitAsync()
+        pushSender.postComment(postId: postId, commentId: comment.documentID)
     }
 
     func createPost(media: UploadedMedia, isVideo: Bool, caption: String, user: VividUser, thumbnailURL: String = "") async throws -> String {

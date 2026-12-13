@@ -293,6 +293,7 @@
     <string name="create_caption_label">Leyenda</string>
     <string name="create_caption_placeholder">Simplemente escribe…</string>
     <string name="create_music_pick">Elegir</string>
+    <string name="create_add_music">Agregar música</string>
     <string name="create_music_change">Cambiar</string>
 
     <!-- ========== Explorar: hashtags y offline ========== -->

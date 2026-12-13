@@ -1,7 +1,9 @@
 package com.vivid.app.presentation.create
 
 import android.Manifest
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.util.Log
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.core.CameraSelector
@@ -29,10 +31,9 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.LifecycleOwner
-import com.google.accompanist.permissions.ExperimentalPermissionsApi
-import com.google.accompanist.permissions.isGranted
-import com.google.accompanist.permissions.rememberPermissionState
 import com.vivid.app.R
 import java.io.File
 import java.text.SimpleDateFormat
@@ -41,15 +42,40 @@ import java.util.Locale
 import com.vivid.app.theme.VividSpace
 import androidx.compose.animation.core.animateFloatAsState
 
-@OptIn(ExperimentalPermissionsApi::class)
 @Composable
 fun CameraScreen(
     onPhotoTaken: (Uri) -> Unit,
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
-    val cameraPermissionState = rememberPermissionState(Manifest.permission.CAMERA)
-    val hasCameraPermission = cameraPermissionState.status.isGranted
+    // Permiso con el patrón oficial (ActivityResultContracts), sin
+    // accompanist-permissions (sin mantenimiento; era nuestro único uso y
+    // en un solo archivo). Se re-chequea en ON_RESUME: si el usuario vuelve
+    // de Ajustes del sistema con el permiso concedido, la cámara arranca
+    // sin tener que recrear la pantalla.
+    var hasCameraPermission by remember {
+        mutableStateOf(
+            ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) ==
+                PackageManager.PERMISSION_GRANTED
+        )
+    }
+    val cameraPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        hasCameraPermission = granted
+    }
+    val permissionLifecycleOwner = context as? LifecycleOwner
+    DisposableEffect(permissionLifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                hasCameraPermission =
+                    ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) ==
+                        PackageManager.PERMISSION_GRANTED
+            }
+        }
+        permissionLifecycleOwner?.lifecycle?.addObserver(observer)
+        onDispose { permissionLifecycleOwner?.lifecycle?.removeObserver(observer) }
+    }
 
     var imageCapture by remember { mutableStateOf<ImageCapture?>(null) }
     var cameraProvider by remember { mutableStateOf<ProcessCameraProvider?>(null) }
@@ -96,9 +122,9 @@ fun CameraScreen(
         }
     }
 
-    LaunchedEffect(hasCameraPermission) {
+    LaunchedEffect(Unit) {
         if (!hasCameraPermission) {
-            cameraPermissionState.launchPermissionRequest()
+            cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
         }
     }
 
@@ -116,7 +142,7 @@ fun CameraScreen(
         ) {
             Text("Se necesita permiso de cámara")
             Spacer(modifier = Modifier.height(VividSpace.m))
-            Button(onClick = { cameraPermissionState.launchPermissionRequest() }) {
+            Button(onClick = { cameraPermissionLauncher.launch(Manifest.permission.CAMERA) }) {
                 Text("Dar permiso")
             }
         }
@@ -197,7 +223,7 @@ fun CameraScreen(
 
                             override fun onError(exception: ImageCaptureException) {
                                 isCapturing = false
-                                exception.printStackTrace()
+                                Log.w("CameraScreen", "Error guardando la foto", exception)
                             }
                         }
                     )

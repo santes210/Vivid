@@ -16,6 +16,9 @@
  *                              (verifica el tamaño real en B2 y registra la
  *                               cuota del usuario; idempotente por uploadId)
  *   POST /storage/sign        → { signedUrl, expiresAt }
+ *   POST /storage/sign-batch  → { urls, errors, expiresAt }
+ *                              (1 petición para N claves, máx. 50; un fallo
+ *                               por clave no tumba el resto del lote)
  *   POST /storage/delete      → { ok, deleted } (y descuenta la cuota)
  *
  * Límites y cuotas:
@@ -35,6 +38,9 @@ const B2_AUTHORIZE_URL = `https://api.backblazeb2.com/b2api/${B2_API_VERSION}/b2
 
 // TTL máximo que admite b2_get_download_authorization (7 días).
 export const MAX_SIGNED_TTL_SEC = 604_800;
+// Tope de claves por petición batch: el cuerpo JSON (≤16 KB en index.js) y
+// el trabajo en B2 por petición quedan acotados.
+export const MAX_BATCH_SIGN_KEYS = 50;
 const DEFAULT_SIGNED_TTL_SEC = MAX_SIGNED_TTL_SEC;
 
 // La sesión de B2 dura 24 h. Se cachea en el isolate para no reautorizar
@@ -130,6 +136,7 @@ export function handleStorageRoute(request, pathname, deps) {
     case "/storage/upload-url": return createUploadUrl(request, deps);
     case "/storage/complete": return completeUpload(request, deps);
     case "/storage/sign": return signDownload(request, deps);
+    case "/storage/sign-batch": return signBatch(request, deps);
     case "/storage/delete": return deleteObject(request, deps);
     default: return deps.json({ error: "Not found" }, 404);
   }
@@ -327,6 +334,23 @@ async function resolveActualSize(remoteKey, deps) {
 // POST /storage/sign
 // -------------------------------------------------------------------------
 
+/** Base pública de descarga: dominio propio (Bandwidth Alliance) o B2 nativo. */
+function downloadBaseUrl(env, session) {
+  return (env.MEDIA_BASE_URL || "").replace(/\/+$/, "") || session.downloadUrl;
+}
+
+async function buildSignedUrl(session, bucketId, bucketName, base, remoteKey, ttlSec, HttpError) {
+  const auth = await b2Post(session, "b2_get_download_authorization", {
+    bucketId,
+    fileNamePrefix: remoteKey,
+    validDurationInSeconds: ttlSec
+  }, HttpError);
+  return (
+    `${base}/file/${bucketName}/${encodeKeyForUrl(remoteKey)}` +
+    `?Authorization=${encodeURIComponent(auth.authorizationToken)}`
+  );
+}
+
 async function signDownload(request, deps) {
   const { env, HttpError, json } = deps;
   const actorUid = await deps.authenticate(request);
@@ -340,22 +364,60 @@ async function signDownload(request, deps) {
   const bucketId = requireEnv(env, "B2_BUCKET_ID", HttpError);
   const bucketName = requireEnv(env, "B2_BUCKET_NAME", HttpError);
 
-  const auth = await b2Post(session, "b2_get_download_authorization", {
-    bucketId,
-    fileNamePrefix: remoteKey,
-    validDurationInSeconds: ttlSec
-  }, HttpError);
-
-  // MEDIA_BASE_URL permite servir a través de un dominio propio detrás de
-  // Cloudflare (Bandwidth Alliance = egress gratis). Si no está configurado
-  // se usa el downloadUrl nativo de B2.
-  const base = (env.MEDIA_BASE_URL || "").replace(/\/+$/, "") || session.downloadUrl;
-  const signedUrl =
-    `${base}/file/${bucketName}/${encodeKeyForUrl(remoteKey)}` +
-    `?Authorization=${encodeURIComponent(auth.authorizationToken)}`;
+  const signedUrl = await buildSignedUrl(
+    session, bucketId, bucketName, downloadBaseUrl(env, session), remoteKey, ttlSec, HttpError
+  );
 
   return json({
     signedUrl,
+    expiresAt: Math.floor(Date.now() / 1000) + ttlSec
+  });
+}
+
+/**
+ * Firma varias claves en una sola petición app→Worker (en B2 sigue habiendo
+ * una autorización por clave: el ahorro es de round-trips y de despertar
+ * el Worker N veces al cargar un feed/reels, no de llamadas a B2).
+ *
+ * Aislamiento por clave: si una clave no es legible para el actor (cuenta
+ * privada sin seguir, bloqueo…), esa clave va a `errors` y las demás se
+ * firman igual. Una clave mal formada sí rechaza todo el lote (400): las
+ * claves las genera la propia app, así que un formato inválido es un bug
+ * del cliente, no un caso esperado en runtime.
+ */
+async function signBatch(request, deps) {
+  const { env, HttpError, json } = deps;
+  const actorUid = await deps.authenticate(request);
+  const body = await deps.readJson(request);
+
+  if (!Array.isArray(body.keys) || body.keys.length === 0) {
+    throw new HttpError(400, "Invalid keys");
+  }
+  if (body.keys.length > MAX_BATCH_SIGN_KEYS) {
+    throw new HttpError(400, `Too many keys: max ${MAX_BATCH_SIGN_KEYS}`);
+  }
+  const keys = [...new Set(body.keys.map((key) => normalizeKey(key, HttpError)))];
+  const ttlSec = normalizeTtl(body.ttlSec, HttpError);
+
+  const session = await getB2Session(env, HttpError);
+  const bucketId = requireEnv(env, "B2_BUCKET_ID", HttpError);
+  const bucketName = requireEnv(env, "B2_BUCKET_NAME", HttpError);
+  const base = downloadBaseUrl(env, session);
+
+  const urls = {};
+  const errors = {};
+  for (const remoteKey of keys) {
+    try {
+      await assertCanRead(remoteKey, actorUid, deps);
+      urls[remoteKey] = await buildSignedUrl(session, bucketId, bucketName, base, remoteKey, ttlSec, HttpError);
+    } catch (error) {
+      errors[remoteKey] = error instanceof HttpError ? error.message : "Sign failed";
+    }
+  }
+
+  return json({
+    urls,
+    errors,
     expiresAt: Math.floor(Date.now() / 1000) + ttlSec
   });
 }

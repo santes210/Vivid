@@ -4,8 +4,13 @@ import FirebaseFirestore
 final class ReelRepository {
     private let db: Firestore
     private let auth: Auth
+    private let pushSender: PushNotificationSender
 
-    init(db: Firestore = Firestore.firestore(), auth: Auth = Auth.auth()) { self.db = db; self.auth = auth }
+    init(db: Firestore = Firestore.firestore(), auth: Auth = Auth.auth()) {
+        self.db = db
+        self.auth = auth
+        self.pushSender = PushNotificationSender(auth: auth)
+    }
 
     @discardableResult
     func observePublicReels(limit: Int = 50, onChange: @escaping (Result<[FirestoreReel], Error>) -> Void) -> ListenerRegistration {
@@ -50,12 +55,18 @@ final class ReelRepository {
         batch.setData(["userId": uid, "username": username, "text": body, "avatarUrl": avatarURL, "timestamp": Int64(Date().timeIntervalSince1970 * 1_000), "likesCount": 0], forDocument: comment)
         batch.updateData(["comments": FieldValue.increment(Int64(1))], forDocument: reel)
         try await batch.commitAsync()
+        pushSender.reelComment(reelId: reelId, commentId: comment.documentID)
     }
 
     func toggleLike(reelId: String) async throws {
         guard let uid = auth.currentUser?.uid else { throw FirebaseRepositoryError.unauthenticated }
         let reel = db.collection("reels").document(reelId)
         let like = reel.collection("likes").document(uid)
+        // Solo se notifica al CREAR el like (como Android). Ver PostRepository.
+        let likeSnapshot: DocumentSnapshot = try await FirebaseAsync.value { completion in
+            like.getDocument(completion: completion)
+        }
+        let existedBefore = likeSnapshot.exists
         try await FirebaseAsync.write { completion in
             db.runTransaction({ transaction, errorPointer in
                 let liked: Bool
@@ -71,6 +82,7 @@ final class ReelRepository {
                 return nil
             }, completion: { _, error in completion(error) })
         }
+        if !existedBefore { pushSender.reelLike(reelId: reelId) }
     }
 
     private func reels(_ snapshot: QuerySnapshot?, _ error: Error?, _ onChange: (Result<[FirestoreReel], Error>) -> Void) {

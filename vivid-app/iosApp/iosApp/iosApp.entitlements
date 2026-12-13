@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!--
+		Push Notifications (APNs) — sin este entitlement el registro APNs
+		falla en tiempo de ejecución aunque el código llame a
+		registerForRemoteNotifications().
+
+		development: correcto para builds de desarrollo/sideload (el IPA
+		actual de CI se compila sin firma para SideStore). Para un build de
+		producción (TestFlight/App Store) cambia el valor a "production".
+
+		Además, en Firebase Console (Project settings → Cloud Messaging)
+		hay que subir la APNs Auth Key (.p8) del equipo: sin eso FCM no
+		puede entregar a ningún token iOS. Eso no se puede versionar.
+	-->
+	<key>aps-environment</key>
+	<string>development</string>
+</dict>
+</plist>

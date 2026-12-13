@@ -15,6 +15,8 @@ export default {
       return json({
         ok: true,
         service: "vivid-push",
+        // El mismo Worker sirve a Android (FCM data-only) e iOS (APNs vía FCM).
+        push: Boolean(env.FIREBASE_PROJECT_ID && env.FIREBASE_SERVICE_ACCOUNT_JSON),
         storage: Boolean(env.B2_KEY_ID && env.B2_APPLICATION_KEY && env.B2_BUCKET_ID)
       });
     }
@@ -72,10 +74,10 @@ export default {
           return json({ ok: true, sent: 0 });
         }
 
-        const results = await Promise.all(tokens.map((token) =>
-          sendFcm(serviceAccount, projectId, token, event.data)
-            .then(() => ({ token, ok: true }))
-            .catch((error) => ({ token, ok: false, error }))
+        const results = await Promise.all(tokens.map((tokenEntry) =>
+          sendFcm(serviceAccount, projectId, tokenEntry, event.data)
+            .then(() => ({ token: tokenEntry.token, ok: true }))
+            .catch((error) => ({ token: tokenEntry.token, ok: false, error }))
         ));
         const invalid = results.filter((r) => !r.ok && isInvalidTokenError(r.error));
         ctx.waitUntil(Promise.all(invalid.map((r) =>
@@ -349,6 +351,13 @@ async function getDocument(sa, projectId, path) {
   return doc ? decodeFields(doc.fields || {}) : null;
 }
 
+/**
+ * Tokens del usuario con su plataforma cuando el cliente la registró
+ * (`platform: "ios" | "android"` en el documento del token). Los tokens
+ * antiguos sin plataforma se devuelven con `platform: null` y buildFcmMessage
+ * les adjunta ambos bloques (android + apns), que FCM ignora en la plataforma
+ * que no aplica.
+ */
 async function listFcmTokens(sa, projectId, uid) {
   let pageToken = "";
   const tokens = [];
@@ -356,10 +365,18 @@ async function listFcmTokens(sa, projectId, uid) {
     const query = `?pageSize=500${pageToken ? `&pageToken=${encodeURIComponent(pageToken)}` : ""}`;
     const result = await firestoreRequest(sa, projectId, `users/${uid}/fcmTokens`, { query, allow404: true });
     if (!result) break;
-    for (const doc of result.documents || []) tokens.push(decodeURIComponent(doc.name.split("/").pop()));
+    for (const doc of result.documents || []) {
+      const token = decodeURIComponent(doc.name.split("/").pop());
+      const platform = doc.fields?.platform?.stringValue || null;
+      tokens.push({ token, platform: platform === "ios" || platform === "android" ? platform : null });
+    }
     pageToken = result.nextPageToken || "";
   } while (pageToken && tokens.length < 2000);
-  return [...new Set(tokens)];
+  const byToken = new Map();
+  for (const entry of tokens) {
+    if (!byToken.has(entry.token) || entry.platform) byToken.set(entry.token, entry);
+  }
+  return [...byToken.values()];
 }
 
 async function claimEvent(sa, projectId, path, event) {
@@ -415,12 +432,47 @@ async function deleteDocument(sa, projectId, path) {
   return firestoreRequest(sa, projectId, path, { method: "DELETE", allow404: true });
 }
 
-async function sendFcm(sa, projectId, token, data) {
+/**
+ * Mensaje FCM v1 para una plataforma concreta.
+ *
+ * - Android: data-only (como hasta ahora). VividMessagingService construye
+ *   la notificación en primer y segundo plano, con acciones y burbujas DM.
+ * - iOS: APNs vía FCM con alerta visible (aps.alert). Sin este bloque el
+ *   mensaje data-only llega a iOS pero nunca se muestra si la app está en
+ *   segundo plano o cerrada.
+ * - Plataforma desconocida (tokens antiguos): ambos bloques; APNs/FCM
+ *   ignora el bloque de la otra plataforma.
+ *
+ * `data` ya trae title/body como strings (ver stringifyData en el evento);
+ * se reutilizan para el payload aps sin duplicar la lógica de textos.
+ */
+export function buildFcmMessage(tokenEntry, data) {
+  const entry = typeof tokenEntry === "string" ? { token: tokenEntry, platform: null } : tokenEntry;
+  const message = { token: entry.token, data };
+  if (entry.platform !== "ios") {
+    message.android = { priority: "high" };
+  }
+  if (entry.platform !== "android") {
+    message.apns = {
+      headers: { "apns-priority": "10", "apns-push-type": "alert" },
+      payload: {
+        aps: {
+          alert: { title: data.title || "Vivid", body: data.body || "" },
+          sound: "default",
+          badge: 1
+        }
+      }
+    };
+  }
+  return { message };
+}
+
+async function sendFcm(sa, projectId, tokenEntry, data) {
   const accessToken = await getAccessToken(sa);
   const response = await fetch(`https://fcm.googleapis.com/v1/projects/${projectId}/messages:send`, {
     method: "POST",
     headers: { Authorization: `Bearer ${accessToken}`, "Content-Type": "application/json" },
-    body: JSON.stringify({ message: { token, data, android: { priority: "high" } } })
+    body: JSON.stringify(buildFcmMessage(tokenEntry, data))
   });
   if (!response.ok) {
     const text = await response.text();
@@ -486,7 +538,7 @@ function corsResponse(body, status = 200) {
   return new Response(body, { status, headers: {
     "Access-Control-Allow-Origin": "*",
     "Access-Control-Allow-Headers": "Authorization, Content-Type",
-    "Access-Control-Allow-Methods": "POST, OPTIONS"
+    "Access-Control-Allow-Methods": "GET, POST, OPTIONS"
   }});
 }
 function json(value, status = 200) {

@@ -278,7 +278,15 @@ struct CapturePreviewView: View {
         Task {
             do {
                 let extensionName = media.url.pathExtension.isEmpty ? (media.isVideo ? "mp4" : "jpg") : media.url.pathExtension
-                let folder = destination.lowercased() + "s"
+                // Namespaces que acepta el Worker (storage.js KEY_NAMESPACES).
+                // El naive `destination.lowercased() + "s"` generaba "storys",
+                // que el Worker rechazaba con 400 al publicar una story.
+                let folder: String
+                switch destination {
+                case "Story": folder = "stories"
+                case "Reel": folder = "reels"
+                default: folder = "posts"
+                }
                 let path = "\(folder)/\(user.uid)/\(UUID().uuidString).\(extensionName)"
                 let uploaded = try await MediaStorageRepository().upload(localURL: media.url, path: path)
                 switch destination {

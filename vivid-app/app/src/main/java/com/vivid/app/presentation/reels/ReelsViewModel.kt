@@ -362,6 +362,30 @@ class ReelsViewModel @Inject constructor(
             .filter { it.storageKey.isNotBlank() }
             .associateBy { it.storageKey }
 
+        // Firma en lote solo las claves sin URL usable en Room: una petición
+        // al Worker para toda la página en vez de una por reel (antes un
+        // async por documento firmando en paralelo). Si el lote falla
+        // (Worker aún sin endpoint, sin red), el mapa viene vacío y cada
+        // documento degrada a su URL guardada, igual que antes.
+        val batchNow = System.currentTimeMillis()
+        val keysToSign = docs.mapNotNull { doc ->
+            val key = doc.getString("storageKey").orEmpty()
+            val cached = cachedByKey[key]
+            val usable = cached?.takeIf {
+                it.videoUrl.isNotBlank() && it.videoUrlExpiresAt > batchNow + reuseThresholdMs
+            }
+            key.takeIf { it.isNotBlank() && usable == null }
+        }.distinct()
+        val freshByKey: Map<String, String> = if (keysToSign.isEmpty()) {
+            emptyMap()
+        } else {
+            try {
+                storage.signDownloadUrls(keysToSign)
+            } catch (_: Exception) {
+                emptyMap()
+            }
+        }
+
         docs.mapNotNull { doc ->
             async {
                 try {
@@ -390,13 +414,9 @@ class ReelsViewModel @Inject constructor(
                         }
                         else -> {
                             // URL guardada en Firestore vencida/por vencer o sin caché:
-                            // pedir una firma fresca a B2. Si falla (sin red),
-                            // degradar a la URL guardada.
-                            val freshSigned = try {
-                                storage.signDownloadUrl(storageKey)
-                            } catch (_: Exception) {
-                                null
-                            }
+                            // usar la firma fresca del lote (arriba). Si no
+                            // está (sin red), degradar a la URL guardada.
+                            val freshSigned = freshByKey[storageKey]
                             if (freshSigned != null) {
                                 videoUrl = freshSigned
                                 expiresAt = now + signedUrlTtlMs

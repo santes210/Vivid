@@ -277,6 +277,7 @@
     <string name="create_caption_label">Caption</string>
     <string name="create_caption_placeholder">Just write something…</string>
     <string name="create_music_pick">Pick</string>
+    <string name="create_add_music">Add music</string>
     <string name="create_music_change">Change</string>
 
     <!-- ========== Explore: hashtags and offline ========== -->

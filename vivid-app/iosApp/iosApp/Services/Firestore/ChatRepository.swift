@@ -4,8 +4,13 @@ import FirebaseFirestore
 final class ChatRepository {
     private let db: Firestore
     private let auth: Auth
+    private let pushSender: PushNotificationSender
 
-    init(db: Firestore = Firestore.firestore(), auth: Auth = Auth.auth()) { self.db = db; self.auth = auth }
+    init(db: Firestore = Firestore.firestore(), auth: Auth = Auth.auth()) {
+        self.db = db
+        self.auth = auth
+        self.pushSender = PushNotificationSender(auth: auth)
+    }
 
     @discardableResult
     func observeChats(forUserId userId: String, limit: Int = 100, onChange: @escaping (Result<[FirestoreChat], Error>) -> Void) -> ListenerRegistration {
@@ -78,6 +83,7 @@ final class ChatRepository {
         ], forDocument: chat, merge: true)
         batch.setData(payload, forDocument: message)
         try await batch.commitAsync()
+        pushSender.message(chatId: chatId, messageId: message.documentID)
         return chatId
     }
 

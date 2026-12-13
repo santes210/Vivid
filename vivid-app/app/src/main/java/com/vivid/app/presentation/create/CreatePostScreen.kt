@@ -447,7 +447,7 @@ fun CreatePostScreen(
                     Spacer(Modifier.width(VividSpace.s))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            if (selectedTrack != null) selectedTrack!!.title else "Agregar música",
+                            if (selectedTrack != null) selectedTrack!!.title else stringResource(R.string.create_add_music),
                             style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                             color = if (selectedTrack != null) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
                         )

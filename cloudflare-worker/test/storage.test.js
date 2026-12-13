@@ -365,3 +365,114 @@ describe("POST /storage/delete", () => {
     }
   });
 });
+
+// ---------------------------------------------------------------------------
+// POST /storage/sign-batch
+// ---------------------------------------------------------------------------
+
+describe("POST /storage/sign-batch", () => {
+  const b2Fetch = () => {
+    globalThis.fetch = async (url) => {
+      const u = String(url);
+      if (u.includes("b2_authorize_account")) {
+        return jsonResp({ apiUrl: "https://api.example", downloadUrl: "https://dl.example", authorizationToken: "ses" });
+      }
+      if (u.includes("b2_get_download_authorization")) {
+        return jsonResp({ authorizationToken: "tok-auth" });
+      }
+      throw new Error(`fetch inesperado: ${u}`);
+    };
+  };
+
+  test("feliz: firma varias claves propias en una petición", async () => {
+    const originalFetch = globalThis.fetch;
+    b2Fetch();
+    const d = deps({
+      env: { ...deps().env, B2_BUCKET_NAME: "bucket-1" },
+      readJson: async () => ({
+        keys: ["posts/uidA/a.jpg", "reels/uidA/b.mp4"],
+        ttlSec: 3600
+      })
+    });
+    try {
+      const res = await callStorageRoute(post(), "/storage/sign-batch", d);
+      assert.equal(res.status, 200);
+      assert.match(res.body.urls["posts/uidA/a.jpg"], /\/file\/bucket-1\/posts\/uidA\/a\.jpg\?Authorization=tok-auth/);
+      assert.match(res.body.urls["reels/uidA/b.mp4"], /\/file\/bucket-1\/reels\/uidA\/b\.mp4/);
+      assert.deepEqual(res.body.errors, {});
+      assert.ok(res.body.expiresAt > Math.floor(Date.now() / 1000));
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  test("una clave sin permiso va a errors y las demás se firman igual", async () => {
+    const originalFetch = globalThis.fetch;
+    b2Fetch();
+    const d = deps({
+      env: { ...deps().env, B2_BUCKET_NAME: "bucket-1" },
+      readJson: async () => ({
+        keys: ["posts/uidA/propia.jpg", "posts/uidPrivado/ajena.jpg"]
+      }),
+      // uidPrivado es privada y uidA no la sigue → assertCanRead 403 solo ahí.
+      getDocument: async (path) => {
+        if (path === "users/uidPrivado") return { isPrivate: true };
+        return null;
+      }
+    });
+    try {
+      const res = await callStorageRoute(post(), "/storage/sign-batch", d);
+      assert.equal(res.status, 200);
+      assert.ok(res.body.urls["posts/uidA/propia.jpg"]);
+      assert.equal(res.body.urls["posts/uidPrivado/ajena.jpg"], undefined);
+      assert.match(res.body.errors["posts/uidPrivado/ajena.jpg"], /Private account/);
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  test("rechaza más claves del máximo del lote (400)", async () => {
+    const d = deps({
+      readJson: async () => ({
+        keys: Array.from({ length: 51 }, (_, i) => `posts/uidA/f${i}.jpg`)
+      })
+    });
+    const res = await callStorageRoute(post(), "/storage/sign-batch", d);
+    assert.equal(res.status, 400);
+    assert.match(res.body.error, /Too many keys/);
+  });
+
+  test("rechaza keys ausente o vacío (400)", async () => {
+    const d = deps({ readJson: async () => ({ keys: [] }) });
+    const res = await callStorageRoute(post(), "/storage/sign-batch", d);
+    assert.equal(res.status, 400);
+  });
+
+  test("claves duplicadas se firman una sola vez", async () => {
+    const originalFetch = globalThis.fetch;
+    let signCalls = 0;
+    globalThis.fetch = async (url) => {
+      const u = String(url);
+      if (u.includes("b2_authorize_account")) {
+        return jsonResp({ apiUrl: "https://api.example", downloadUrl: "https://dl.example", authorizationToken: "ses" });
+      }
+      if (u.includes("b2_get_download_authorization")) {
+        signCalls++;
+        return jsonResp({ authorizationToken: "tok-auth" });
+      }
+      throw new Error(`fetch inesperado: ${u}`);
+    };
+    const d = deps({
+      env: { ...deps().env, B2_BUCKET_NAME: "bucket-1" },
+      readJson: async () => ({ keys: ["posts/uidA/a.jpg", "posts/uidA/a.jpg"] })
+    });
+    try {
+      const res = await callStorageRoute(post(), "/storage/sign-batch", d);
+      assert.equal(res.status, 200);
+      assert.deepEqual(Object.keys(res.body.urls), ["posts/uidA/a.jpg"]);
+      assert.equal(signCalls, 1);
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+});

@@ -57,4 +57,32 @@ interface StorageProvider {
         remoteKey: String,
         ttlSec: Int = 604_800
     ): String
+
+    /**
+     * Firma varias URLs en lote (feed/reels al cargar una página entera).
+     *
+     * Devuelve un mapa clave→URL solo con las claves que se pudieron firmar:
+     * una clave ausente significa "no firmable ahora" (sin permiso, privada
+     * sin seguir, o fallo transitorio ya reintentado por la implementación),
+     * nunca "archivo borrado". El llamante degrada a la URL guardada en
+     * Firestore, igual que con [signDownloadUrl] en individual.
+     *
+     * La implementación por defecto firma una a una (sirve para fakes/tests
+     * y futuros backends); [WorkerStorageProvider] la sobrescribe con una
+     * sola petición al Worker aprovechando además la caché en memoria.
+     */
+    suspend fun signDownloadUrls(
+        remoteKeys: Collection<String>,
+        ttlSec: Int = 604_800
+    ): Map<String, String> {
+        val signed = LinkedHashMap<String, String>()
+        for (key in remoteKeys.distinct()) {
+            if (key.isBlank()) continue
+            runCatching { signDownloadUrl(key, ttlSec) }
+                .getOrNull()
+                ?.takeIf { it.isNotBlank() }
+                ?.let { signed[key] = it }
+        }
+        return signed
+    }
 }

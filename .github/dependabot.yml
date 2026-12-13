@@ -1,0 +1,36 @@
+# Dependabot — actualizaciones automáticas de dependencias y actions.
+# Antes ningún workflow vigilaba versiones: AGP, Kotlin, Firebase, Compose
+# y el Worker podían quedarse atrás en silencio hasta que un CI fallara
+# por un runner retirado. Los PRs se revisan y fusionan a mano; Dependabot
+# solo abre la PR (con el changelog), no fusiona nada.
+version: 2
+updates:
+  - package-ecosystem: "gradle"
+    directory: "/vivid-app"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+    open-pull-requests-limit: 5
+    groups:
+      kotlin-compose:
+        patterns:
+          - "org.jetbrains.kotlin*"
+          - "androidx.compose*"
+      firebase:
+        patterns:
+          - "com.google.firebase*"
+          - "com.google.gms*"
+
+  - package-ecosystem: "npm"
+    directory: "/cloudflare-worker"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+    open-pull-requests-limit: 3
+
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+    open-pull-requests-limit: 5

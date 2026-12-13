@@ -13,6 +13,12 @@ final class VividAppDelegate: NSObject, UIApplicationDelegate {
     func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {
         Messaging.messaging().apnsToken = deviceToken
     }
+
+    func application(_ application: UIApplication, didFailToRegisterForRemoteNotificationsWithError error: Error) {
+        // Sin entitlement aps-environment o sin firma válida APNs rechaza el
+        // registro: los pushes nunca llegarán, pero la app no debe crashear.
+        NSLog("[Vivid] Registro APNs falló: %@", error.localizedDescription)
+    }
 }
 
 @main

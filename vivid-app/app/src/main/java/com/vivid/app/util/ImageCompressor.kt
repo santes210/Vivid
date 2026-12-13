@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
+import android.util.Log
 import java.io.ByteArrayOutputStream
 import java.io.File
 
@@ -18,6 +19,7 @@ import java.io.File
  */
 object ImageCompressor {
 
+    private const val TAG = "ImageCompressor"
     private const val MIN_COMPRESS_QUALITY = 20
 
     /**
@@ -71,7 +73,7 @@ object ImageCompressor {
             val scaledBitmap = scaleBitmapIfNeeded(bitmap, reqWidth, reqHeight)
             compressIteratively(scaledBitmap)
         } catch (e: Exception) {
-            e.printStackTrace()
+            Log.w(TAG, "No se pudo comprimir la imagen a Base64", e)
             null
         }
     }
@@ -149,7 +151,7 @@ object ImageCompressor {
             }
             destFile.exists() && destFile.length() > 0L
         } catch (e: Exception) {
-            e.printStackTrace()
+            Log.w(TAG, "No se pudo comprimir la imagen a archivo", e)
             false
         }
     }
