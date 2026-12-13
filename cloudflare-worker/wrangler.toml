@@ -39,3 +39,8 @@ B2_RESTRICT_UPLOAD_KEYS = "true"
 # día necesitas ajustarlos sin tocar código:
 # UPLOAD_QUOTA_BYTES = "2147483648"   # cuota global por usuario (bytes)
 # UPLOAD_MAX_BYTES = "536870912"      # techo absoluto por archivo (bytes)
+
+# Cron de posts programados (multidispositivo): publica los vencidos
+# aunque el teléfono del autor esté apagado.
+[triggers]
+crons = ["*/15 * * * *"]

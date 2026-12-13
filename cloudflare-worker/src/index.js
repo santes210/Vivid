@@ -103,6 +103,17 @@ export default {
       const status = error instanceof HttpError ? error.status : 500;
       return json({ error: status >= 500 ? "Temporary push delivery error" : error.message }, status);
     }
+  },
+
+  // Cron (wrangler [triggers] crons): publica los borradores programados
+  // vencidos aunque el teléfono del autor esté apagado (multidispositivo).
+  async scheduled(event, env, ctx) {
+    try {
+      const published = await publishDueScheduledPosts(env);
+      if (published > 0) console.log(`scheduled posts published: ${published}`);
+    } catch (error) {
+      console.error("scheduled posts cron failed", error);
+    }
   }
 };
 
@@ -508,7 +519,125 @@ function encodeFields(object) {
 function encodeValue(value) {
   if (typeof value === "boolean") return { booleanValue: value };
   if (typeof value === "number") return Number.isInteger(value) ? { integerValue: String(value) } : { doubleValue: value };
+  if (Array.isArray(value)) return { arrayValue: { values: value.map(encodeValue) } };
+  if (value && typeof value === "object") return { mapValue: { fields: encodeFields(value) } };
   return { stringValue: String(value) };
+}
+
+/**
+ * Construye los campos del post desde un borrador programado (puro, para tests).
+ * Devuelve null si el borrador no es publicable (sin autor; foto sin URL —
+ * esa la publica el dispositivo local, que sí tiene el archivo).
+ */
+export function buildScheduledPostFields(draft, nowMs) {
+  const authorUid = typeof draft?.authorUid === "string" ? draft.authorUid : "";
+  if (!authorUid) return null;
+  const caption = typeof draft.caption === "string" ? draft.caption : "";
+  const fields = {
+    userId: authorUid,
+    username: typeof draft.username === "string" && draft.username ? draft.username : "usuario",
+    isPrivate: draft.isPrivate === true,
+    caption,
+    altText: typeof draft.altText === "string" ? draft.altText : "",
+    captionFold: typeof draft.captionFold === "string" && draft.captionFold ? draft.captionFold : caption,
+    hashtags: Array.isArray(draft.hashtags) ? draft.hashtags.filter((h) => typeof h === "string") : [],
+    visibility: draft.visibility === "friends" ? "friends" : "public",
+    likesCount: 0,
+    commentsCount: 0,
+    timestamp: nowMs
+  };
+  if (typeof draft.pollQuestion === "string" && draft.pollQuestion) {
+    fields.pollQuestion = draft.pollQuestion;
+    fields.pollOptionA = draft.pollOptionA || "";
+    fields.pollOptionB = draft.pollOptionB || "";
+  }
+  if (draft.kind === "photo") {
+    if (typeof draft.imageUrl !== "string" || !draft.imageUrl) return null;
+    fields.imageUrl = draft.imageUrl;
+    fields.storageKey = typeof draft.storageKey === "string" ? draft.storageKey : "";
+    fields.provider = "backblaze-direct";
+  } else {
+    fields.postType = "text";
+    fields.textStyle = typeof draft.textStyleId === "string" && draft.textStyleId ? draft.textStyleId : "sunset";
+    fields.imageUrl = "";
+    fields.videoUrl = "";
+    fields.storageKey = "";
+    fields.provider = "text";
+  }
+  return fields;
+}
+
+/**
+ * Publica los scheduledPosts vencidos: crea el post (solo si no existe),
+ * suma +1 a postsCount del autor y borra el borrador, todo en un commit.
+ * Si el commit choca porque el post ya existe (reintento tras fallo parcial),
+ * el borrador se borra igual para no duplicar.
+ */
+export async function publishDueScheduledPosts(env, nowMs = Date.now()) {
+  const projectId = env.FIREBASE_PROJECT_ID;
+  if (!projectId || !env.FIREBASE_SERVICE_ACCOUNT_JSON) return 0;
+  const serviceAccount = parseServiceAccount(env.FIREBASE_SERVICE_ACCOUNT_JSON, projectId);
+  const result = await firestoreRequest(serviceAccount, projectId, ":runQuery", {
+    method: "POST",
+    body: {
+      structuredQuery: {
+        from: [{ collectionId: "scheduledPosts" }],
+        where: {
+          fieldFilter: {
+            field: { fieldPath: "publishAt" },
+            op: "LESS_THAN_OR_EQUAL",
+            value: { integerValue: String(nowMs) }
+          }
+        },
+        limit: 50
+      }
+    }
+  });
+  let published = 0;
+  for (const row of result || []) {
+    const doc = row.document;
+    if (!doc?.name) continue;
+    const scheduledPath = doc.name.split("/documents/")[1];
+    const scheduledId = scheduledPath.split("/").pop();
+    try {
+      const draft = decodeFields(doc.fields || {});
+      const fields = buildScheduledPostFields(draft, nowMs);
+      if (!fields) continue; // foto sin URL: la publica el dispositivo local
+      const postPath = `posts/post_${fields.userId}_${scheduledId}`;
+      const base = `projects/${projectId}/databases/(default)/documents`;
+      await firestoreRequest(serviceAccount, projectId, ":commit", {
+        method: "POST",
+        body: {
+          writes: [
+            {
+              update: { name: `${base}/${postPath}`, fields: encodeFields(fields) },
+              currentDocument: { exists: false }
+            },
+            {
+              transform: {
+                document: `${base}/users/${fields.userId}`,
+                fieldTransforms: [
+                  { fieldPath: "postsCount", increment: { integerValue: "1" } },
+                  { fieldPath: "updatedAt", setToServerValue: "REQUEST_TIME" }
+                ]
+              }
+            },
+            { delete: `${base}/scheduledPosts/${scheduledId}` }
+          ]
+        }
+      });
+      published += 1;
+    } catch (error) {
+      if (error instanceof HttpError && (error.status === 409 || error.status === 412)) {
+        // El post ya se creó en un intento anterior: limpiar el borrador.
+        await deleteDocument(serviceAccount, projectId, `scheduledPosts/${scheduledId}`).catch(() => {});
+        published += 1;
+        continue;
+      }
+      console.error(`scheduled post ${scheduledId} failed`, error);
+    }
+  }
+  return published;
 }
 
 function requiredString(value, name) {
