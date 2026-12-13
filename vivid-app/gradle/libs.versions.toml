@@ -5,8 +5,8 @@
 agp = "9.1.1"
 # AGP 9 incorpora Kotlin para módulos Android. Esta versión sigue siendo la
 # fuente de verdad de los plugins Compose y Serialization.
-kotlin = "2.4.10"
-composeBom = "2026.08.00"
+kotlin = "2.5.0"
+composeBom = "2026.12.00"
 # Material 3 Expressive (MotionScheme, MaterialShapes, LoadingIndicator,
 # ButtonGroup, FloatingToolbar, WideNavigationRail, MaterialExpressiveTheme)
 # NO existe en material3 estable: 1.4.0 es baseline M3. Las APIs viven en la
@@ -15,7 +15,7 @@ composeBom = "2026.08.00"
 # concentrados en theme/Shape.kt, theme/Theme.kt, theme/Motion.kt,
 # navigation/VividNavigation.kt, ui/components/VividStates.kt,
 # presentation/explore/ExploreScreen.kt y presentation/feed/PostDetailScreen.kt.
-material3 = "1.5.0-alpha26"
+material3 = "1.6.0-alpha02"
 # Polígonos y morphing (RoundedPolygon, Morph). Llega transitivamente con
 # material3, pero Vivid lo usa directo en ui/components/VividMorphShape.kt,
 # así que se declara: depender de un artefacto transitivo es una bomba de
@@ -29,7 +29,7 @@ navigationCompose = "2.8.5"
 coil = "3.5.0"
 room = "2.8.4"
 firebaseBom = "34.18.0"
-coroutines = "1.9.0"
+coroutines = "1.11.0"
 # KSP 2.3+ usa una versión independiente del compilador Kotlin y soporta
 # AGP 9/KSP2; evita los artefactos KSP1 que ya no son compatibles.
 ksp = "2.3.11"
@@ -43,7 +43,7 @@ media3 = "1.11.0"
 credentials = "1.5.0"
 googleid = "1.1.1"
 # KMP shared module: kotlinx-datetime para manejo de fechas multiplataforma.
-kotlinxDatetime = "0.6.1"
+kotlinxDatetime = "0.8.0"
 
 [libraries]
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
